@@ -17,8 +17,9 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
 import kotlinx.coroutines.*
 
-private const val disclosure = "Sync exchanges completed sleep start and end times from the last 29 days with Health Connect. Overlaps are skipped. Diary can separately read and save reported stages on this device when you ask. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
-private const val denied = "Allow both read and write access for sleep in Health Connect, then sync again."
+private const val disclosure = "Import reads completed sleep times from the last 29 days without sharing your diary. Sync also sends missing sleep times to Health Connect. Overlaps are skipped. Diary can separately read and save reported stages on this device when you ask. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
+private const val readDenied = "Allow sleep read access in Health Connect, then import again."
+private const val syncDenied = "Allow both read and write access for sleep in Health Connect, then sync again."
 
 class HealthPrivacyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,18 +44,18 @@ fun HealthSettings() {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val permissions = remember { setOf(
-        HealthPermission.getReadPermission(SleepSessionRecord::class),
-        HealthPermission.getWritePermission(SleepSessionRecord::class),
-    ) }
-    fun sync(ask: (() -> Unit)? = null) {
+    val read = remember { setOf(HealthPermission.getReadPermission(SleepSessionRecord::class)) }
+    val both = remember { read + HealthPermission.getWritePermission(SleepSessionRecord::class) }
+    fun sync(importOnly: Boolean, ask: (() -> Unit)? = null) {
+        val permissions = if (importOnly) read else both
+        val denied = if (importOnly) readDenied else syncDenied
         busy = true
         message = ""
         scope.launch {
             try {
                 val client = HealthConnectClient.getOrCreate(context)
                 if (client.permissionController.getGrantedPermissions().containsAll(permissions)) {
-                    message = withContext(Dispatchers.IO) { syncHealth(client, context.app.store) }
+                    message = withContext(Dispatchers.IO) { syncHealth(client, context.app.store, importOnly) }
                 } else if (ask != null) ask() else message = denied
             } catch (e: CancellationException) {
                 throw e
@@ -67,15 +68,20 @@ fun HealthSettings() {
             }
         }
     }
+    val importRequest = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        if (it.containsAll(read)) sync(true) else message = readDenied
+    }
     val request = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-        if (it.containsAll(permissions)) sync() else message = denied
+        if (it.containsAll(both)) sync(false) else message = syncDenied
     }
     CardBox {
         Text("Health Connect", style = MaterialTheme.typography.titleLarge)
         when (HealthConnectClient.getSdkStatus(context)) {
             HealthConnectClient.SDK_AVAILABLE -> {
                 Text(disclosure)
-                Button(enabled = !busy, onClick = { sync { request.launch(permissions) } }) { Text("Sync sleep now") }
+                Text("For wearable data, first let your companion app save sleep sessions to Health Connect.", color = dim)
+                Button(enabled = !busy, onClick = { sync(true) { importRequest.launch(read) } }) { Text("Import sleep only") }
+                OutlinedButton(enabled = !busy, onClick = { sync(false) { request.launch(both) } }) { Text("Sync sleep now") }
                 TextButton(onClick = {
                     try {
                         context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))

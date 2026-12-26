@@ -13,7 +13,7 @@ import kotlinx.coroutines.sync.withLock
 internal data class HealthPlan(val imports: List<Night>, val exports: List<Night>)
 
 // Keep boundary-crossing sessions for conflict checks, even if they cannot be transferred.
-internal fun healthPlan(local: List<Night>, remote: List<Night>, since: Long, until: Long): HealthPlan {
+internal fun healthPlan(local: List<Night>, remote: List<Night>, since: Long, until: Long, importOnly: Boolean = false): HealthPlan {
     fun Night.complete() = start >= since && end > start && end <= until
     fun Night.overlaps(other: Night) = start < other.end && (end == 0L || end > other.start)
     fun missing(source: List<Night>, target: List<Night>): List<Night> {
@@ -24,19 +24,19 @@ internal fun healthPlan(local: List<Night>, remote: List<Night>, since: Long, un
         }
         return accepted
     }
-    return HealthPlan(missing(remote, local), missing(local, remote))
+    return HealthPlan(missing(remote, local), if (importOnly) emptyList() else missing(local, remote))
 }
 
 private val healthLock = Mutex()
 
-internal suspend fun syncHealth(client: HealthConnectClient, store: Store): String = healthLock.withLock {
+internal suspend fun syncHealth(client: HealthConnectClient, store: Store, importOnly: Boolean): String = healthLock.withLock {
     val until = Instant.ofEpochMilli(now())
     val since = until.minusSeconds(29 * 86400L)
     val remote = mutableListOf<Night>()
     visitHealthSessions(client, since.minusSeconds(86400), until) {
         remote += Night(it.startTime.toEpochMilli(), it.endTime.toEpochMilli())
     }
-    val plan = healthPlan(store.records(), remote, since.toEpochMilli(), until.toEpochMilli())
+    val plan = healthPlan(store.records(), remote, since.toEpochMilli(), until.toEpochMilli(), importOnly)
     val zone = ZoneId.systemDefault()
     for (batch in plan.exports.chunked(100)) {
         client.insertRecords(batch.map { session ->
@@ -50,7 +50,7 @@ internal suspend fun syncHealth(client: HealthConnectClient, store: Store): Stri
         })
     }
     val imported = store.importNights(plan.imports)
-    "Imported $imported · Exported ${plan.exports.size}"
+    if (importOnly) "Imported $imported · Nothing shared" else "Imported $imported · Exported ${plan.exports.size}"
 }
 
 internal suspend fun visitHealthSessions(
