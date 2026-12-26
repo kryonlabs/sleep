@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -60,7 +62,11 @@ internal fun CalendarAlarms(open: (Wake) -> Unit) {
             catch (_: Exception) { message = "Unable to read events. Check calendar access and try again." }
         }
     }
-    TextButton({ message = ""; request.launch(Manifest.permission.READ_CALENDAR) }) { Text("Wake before a calendar event") }
+    OutlinedButton({ message = ""; request.launch(Manifest.permission.READ_CALENDAR) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Wake before a calendar event")
+    }
     if (message.isNotEmpty()) Text(message, color = dim)
     list?.let { events ->
         AlertDialog(onDismissRequest = { list = null }, title = { Text("Next 14 days") }, text = {

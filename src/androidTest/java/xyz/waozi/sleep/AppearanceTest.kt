@@ -20,6 +20,9 @@ class AppearanceTest {
         ui.onAllNodes(hasSetTextAction())[0].performTextInput("hue")
         ui.onNodeWithText("Hue sunrise").assertExists()
         ui.onNodeWithText("Bedtime reminder").assertDoesNotExist()
+        ui.onAllNodes(hasSetTextAction())[0].performTextReplacement("bluetooth")
+        ui.onNodeWithText("Overnight heart rate").assertExists()
+        ui.onNodeWithText("Hue sunrise").assertDoesNotExist()
         ui.onNodeWithContentDescription("Clear settings search").performClick()
         ui.onNodeWithText("Bedtime reminder").assertExists()
     }

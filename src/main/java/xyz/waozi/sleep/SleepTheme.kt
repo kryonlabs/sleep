@@ -1,6 +1,10 @@
 package xyz.waozi.sleep
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
@@ -57,7 +61,22 @@ private val type = Typography(
 @Composable internal fun EmptyPanel(icon: ImageVector, title: String, detail: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 20.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Emblem(icon, dawn)
+        Box(Modifier.size(190.dp, 112.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                val radius = size.height * .44f
+                drawCircle(Brush.radialGradient(listOf(lilac.copy(alpha = .23f), Color.Transparent), radius = radius * 1.6f), radius * 1.6f)
+                for (ring in 1..3) drawCircle(lilac.copy(alpha = .28f / ring), radius * (.48f + ring * .17f), style = Stroke(1.dp.toPx()))
+                for (i in 0..12) {
+                    val theta = i * 2.4f
+                    val p = center + Offset(cos(theta) * size.width * (.24f + .06f * (i % 4)), sin(theta) * radius * .88f)
+                    val ray = (if (i % 3 == 0) 3.5f else 1.5f).dp.toPx()
+                    val ink = if (i % 3 == 0) dawn else lilac
+                    drawLine(ink, p - Offset(ray, 0f), p + Offset(ray, 0f), 1.dp.toPx(), StrokeCap.Round)
+                    drawLine(ink, p - Offset(0f, ray), p + Offset(0f, ray), 1.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            Icon(icon, null, tint = dawn, modifier = Modifier.size(40.dp))
+        }
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(detail, color = dim, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }

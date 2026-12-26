@@ -72,7 +72,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(0xff11182d.toInt()),
+        )
         if (savedInstanceState == null) {
             incoming = intent
             app.scope.launch(Dispatchers.IO) { applicationContext.publishShortcuts() }
