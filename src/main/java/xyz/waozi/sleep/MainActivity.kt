@@ -29,6 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.core.edit
@@ -187,13 +190,10 @@ private fun SleepHome() {
                 0 -> {
                     item {
                         Sky(active, stamp, goal, recording) {
-                            withNotifications {
-                                ctx.startForegroundService(
-                                    Intent(ctx, Tracker::class.java).apply {
-                                        if (active != null) this.action = Tracker.STOP
-                                    }
-                                )
-                            }
+                            val service = Intent(ctx, Tracker::class.java)
+                            if (active != null)
+                                ctx.startForegroundService(service.setAction(Tracker.STOP))
+                            else withNotifications { ctx.startForegroundService(service) }
                         }
                     }
                     item {
@@ -256,13 +256,18 @@ private fun SleepHome() {
                                 Switch(
                                     wake.enabled,
                                     { save(wake.copy(enabled = it, snooze = 0, skipUntil = 0)) },
+                                    modifier =
+                                        Modifier.semantics {
+                                            contentDescription =
+                                                "Enable ${wake.label} at ${wake.time.format(timeFormat)}"
+                                        },
                                 )
                             }
                         }
                     }
                 }
                 else -> {
-                    item { Week(history, goal, stamp) }
+                    item { SleepTrends(history, stamp, goal) }
                     item {
                         OutlinedButton({ addingNight = true }, Modifier.fillMaxWidth()) {
                             Text("Log sleep manually")
@@ -616,6 +621,12 @@ private fun AlarmEditor(
                                 .aspectRatio(1f)
                                 .clip(CircleShape)
                                 .background(if (selected) lilac else Color(0xff34394f))
+                                .semantics {
+                                    contentDescription =
+                                        DayOfWeek.of(i + 1)
+                                            .getDisplayName(TextStyle.FULL, Locale.getDefault())
+                                    this.selected = selected
+                                }
                                 .clickable { w = w.copy(days = w.days xor (1 shl i)) },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -629,7 +640,11 @@ private fun AlarmEditor(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Wake on movement", Modifier.weight(1f))
-                    Switch(w.smart, { w = w.copy(smart = it) })
+                    Switch(
+                        w.smart,
+                        { w = w.copy(smart = it) },
+                        modifier = Modifier.semantics { contentDescription = "Wake on movement" },
+                    )
                 }
                 Text(
                     "While tracking, movement can trigger this alarm up to 20 minutes early.",

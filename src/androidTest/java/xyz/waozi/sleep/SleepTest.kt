@@ -5,6 +5,9 @@ import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -27,6 +30,7 @@ class SleepTest {
         tap("Finish sleep")
         ui.waitUntil(15000) { !Tracker.running.value }
         ui.onNodeWithText("Diary").performClick()
+        ui.onNodeWithText("30 days").performClick().assertIsSelected()
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Phone movement"))
         ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("Quiet night")
         ui.onNodeWithContentDescription("Save note").performClick()
@@ -50,12 +54,19 @@ class SleepTest {
     fun alarmEditor() {
         ui.onNodeWithText("Alarms").performClick()
         tap("Add alarm")
-        ui.onNode(hasSetTextAction()).performTextReplacement("Morning")
+        val monday = DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.getDefault())
+        ui.onNodeWithContentDescription(monday).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Wake on movement").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Morning")
         ui.activityRule.scenario.recreate()
         ui.onNode(hasSetTextAction()).assertTextContains("Morning")
         ui.onNodeWithText("Save alarm").performClick()
         val store = ui.activity.app.store
-        ui.waitUntil(10000) { runBlocking { store.alarms().first().any { it.label == "Morning" } } }
+        ui.waitUntil(10000) {
+            runBlocking {
+                store.alarms().first().any { it.label == "Morning" && it.smart && it.days == 1 }
+            }
+        }
         tap("Morning")
         tap("Delete alarm")
         ui.waitUntil(10000) { runBlocking { store.alarms().first().isEmpty() } }

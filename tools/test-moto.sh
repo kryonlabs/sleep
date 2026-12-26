@@ -17,6 +17,6 @@ cleanup() {
 adb_moto install -t build/outputs/apk/debug/Sleep-debug.apk
 trap cleanup EXIT
 adb_moto install -t build/outputs/apk/androidTest/debug/Sleep-debug-androidTest.apk
-result=$(adb_moto shell am instrument -w "$package.test/androidx.test.runner.AndroidJUnitRunner")
+result=$(adb_moto shell am instrument -w "$@" "$package.test/androidx.test.runner.AndroidJUnitRunner")
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Eq '^OK \([1-9][0-9]* tests?\)'

@@ -6,7 +6,7 @@ A local Android sleep diary and alarm clock built with Kotlin, Jetpack Compose a
 
 - **Tonight** starts a timed recording. Place the phone on the mattress with the screen off. The foreground service samples the phone accelerometer and saves peak movement each minute. Finish in the app or from the notification. Continuous recording uses battery power.
 - **Alarms** supports one-time alarms, selected weekdays, labels and ten-minute snooze. During tracking, optional movement detection can ring up to 20 minutes early. Android schedules the selected wake time with AlarmManager. Allow notifications and exact alarms when prompted. Full-screen display depends on Android settings.
-- **Diary** shows elapsed recording time, phone movement, notes and seven-day totals by wake date. Use **Log sleep manually** for a missed night. The goal button changes the target in 15-minute steps.
+- **Diary** shows elapsed recording time, phone movement, notes and 7-day or 30-day trends by wake date, including average bedtimes and wake times. Use **Log sleep manually** for a missed night. The goal button changes the target in 15-minute steps.
 
 Recorded time includes any time spent awake. Movement is a phone sensor measurement. Sleep does not classify sleep stages, diagnose sleep conditions, record snoring or sync with watches or cloud accounts.
 
