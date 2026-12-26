@@ -219,7 +219,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff1a2040), night, night))).padding(padding),
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff1a2040), night, night)))
+                .padding(padding).consumeWindowInsets(padding).imePadding(),
             state = scroll,
             contentPadding = PaddingValues(16.dp, 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

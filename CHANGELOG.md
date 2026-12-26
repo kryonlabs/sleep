@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep diary notes and their save button above the keyboard while editing.
+
 - Import heart rate and sleep stages from Sleep as Android CSV or ZIP. Inspect readings and intervals separately from Health Connect.
 
 - Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
