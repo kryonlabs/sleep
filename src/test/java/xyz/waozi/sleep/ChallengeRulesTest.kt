@@ -7,6 +7,9 @@ class ChallengeRulesTest {
     @Test fun eachChallengeRejectsBlankAnswersAndAcceptsItsSolution() {
         val puzzles = listOf("Math", "Numbers", "Dream diary", "Memory", "Typing", "Shake", "Walk",
             "Light", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "NFC:tag")
+        val displayed = challengeGroups.values.flatten()
+        assertEquals(puzzles.size, displayed.size)
+        assertEquals(puzzles.map { it.substringBefore(':') }.toSet(), displayed.toSet())
         for (puzzle in puzzles) {
             val sum = challengeSum()
             val sequence = challengeSequence(puzzle)

@@ -29,6 +29,7 @@ private fun Choices(title: String, current: Int, options: List<Int>, label: (Int
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     val ctx = LocalContext.current
@@ -81,15 +82,21 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.checkMinutes > 0) Text("Confirm you’re awake within one minute of the notification or the alarm will ring once more.", color = dim)
     if (w.challenge) {
         val kind = w.puzzle.substringBefore(':')
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Numbers", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary", "Walk", "Tiles")) {
-                FilterChip(kind == mode, {
-                    if (mode == "Walk" && android.os.Build.VERSION.SDK_INT >= 29 && !ctx.autoAllowed)
-                        walking.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
-                    else if (kind != mode) update(w.copy(puzzle = mode))
-                }, { Text(mode) }, enabled = ctx.canScan(mode) && sensorKind(mode)?.let {
-                    ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(it) != null
-                } != false)
+        for ((group, choices) in challengeGroups) {
+            Text(group, style = MaterialTheme.typography.labelLarge, color = dim)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (mode in choices) {
+                    val available = remember(ctx, mode) {
+                        ctx.canScan(mode) && sensorKind(mode)?.let {
+                            ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(it) != null
+                        } != false
+                    }
+                    FilterChip(selected = kind == mode, onClick = {
+                        if (mode == "Walk" && android.os.Build.VERSION.SDK_INT >= 29 && !ctx.autoAllowed)
+                            walking.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                        else if (kind != mode) update(w.copy(puzzle = mode))
+                    }, label = { Text(mode) }, enabled = available)
+                }
             }
         }
         if (kind !in listOf("QR", "NFC") || w.puzzle.substringAfter(':', "").isNotEmpty()) {

@@ -1,5 +1,12 @@
 package xyz.waozi.sleep
 
+internal val challengeGroups = linkedMapOf(
+    "Focus" to listOf("Math", "Memory", "Numbers", "Typing"),
+    "Games" to listOf("Sheep", "Maze", "Piano", "Flags", "Pairs", "Tiles"),
+    "Get moving" to listOf("Walk", "Shake", "Light", "QR", "NFC"),
+    "Reflection" to listOf("Dream diary")
+)
+
 internal fun challengeSum() = (12..69).random() to (11..29).random()
 
 internal fun challengeSequence(puzzle: String) = when (puzzle.substringBefore(':')) {
