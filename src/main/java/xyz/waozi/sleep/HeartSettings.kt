@@ -1,0 +1,170 @@
+package xyz.waozi.sleep
+
+import android.annotation.SuppressLint
+import android.bluetooth.*
+import android.bluetooth.le.*
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.os.ParcelUuid
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+@SuppressLint("MissingPermission")
+@Composable
+fun HeartSettings(tracking: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { Heart.prefs(context) }
+    val adapter = remember { context.getSystemService(BluetoothManager::class.java)?.adapter }
+    val devices = remember { mutableStateMapOf<String, String>() }
+    var address by remember { mutableStateOf(prefs.getString("address", null)) }
+    var name by remember { mutableStateOf(prefs.getString("name", "Heart monitor").orEmpty()) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    var scanning by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val status by Heart.status.collectAsState()
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (heartPermissions.all { context.checkSelfPermission(it) == PERMISSION_GRANTED }) scanning = !tracking
+        else message = "Allow Bluetooth discovery in app permissions to find a monitor."
+    }
+    LaunchedEffect(scanning, tracking) {
+        if (tracking) scanning = false
+        if (!scanning) return@LaunchedEffect
+        message = null
+        devices.clear()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (!scanning) return
+                runCatching { devices[result.device.address] = result.scanRecord?.deviceName ?: result.device.name ?: "Heart monitor" }
+            }
+            override fun onScanFailed(errorCode: Int) {
+                scanning = false
+                message = "Bluetooth scan failed. Wait a moment and try again."
+            }
+        }
+        try {
+            val scanner = adapter?.bluetoothLeScanner
+            if (scanner == null) { message = "Turn on Bluetooth to find your monitor."; return@LaunchedEffect }
+            val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(heartService)).build()
+            try {
+                scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+                delay(15000)
+                if (devices.isEmpty()) message = "No monitor found. Wear the sensor and enable heart rate broadcasting."
+            } finally { runCatching { scanner.stopScan(callback) } }
+        } catch (_: RuntimeException) { message = "Check Bluetooth and app permissions." }
+        finally { scanning = false }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.tertiary)
+                Column(Modifier.weight(1f)) {
+                    Text("Overnight heart rate", style = MaterialTheme.typography.titleMedium)
+                    Text(if (address == null) "Bluetooth LE monitor" else "$name · ${address?.takeLast(5)}", style = MaterialTheme.typography.bodySmall)
+                }
+                if (address != null) Switch(enabled, {
+                    enabled = it
+                    prefs.edit().putBoolean("enabled", it).apply()
+                }, enabled = !tracking)
+            }
+            Text("Readings stay on this device. Recording runs only during sleep tracking.", style = MaterialTheme.typography.bodyMedium)
+            if (tracking) Text(status ?: "Finish tracking to change your monitor.")
+            else if (adapter == null) Text("Bluetooth isn’t available on this device.")
+            else {
+                Row {
+                    FilledTonalButton({
+                        if (scanning) scanning = false else permissions.launch(heartPermissions)
+                    }) { Text(if (scanning) "Stop search" else "Find monitor") }
+                    if (address != null) TextButton({
+                        prefs.edit().clear().apply()
+                        enabled = false; address = null; message = null; devices.clear(); scanning = false
+                    }) { Text("Forget") }
+                }
+                devices.toMap().forEach { (id, label) ->
+                    ListItem(headlineContent = { Text(label) }, supportingContent = { Text(id.takeLast(5)) },
+                        trailingContent = { TextButton({
+                            scanning = false
+                            address = id; name = label; enabled = true; message = null
+                            prefs.edit().putString("address", id).putString("name", label).putBoolean("enabled", true).apply()
+                            devices.clear()
+                        }) { Text("Select") } })
+                }
+                address?.let { id ->
+                    TextButton({
+                        message = runCatching {
+                            val device = adapter.getRemoteDevice(id)
+                            when {
+                                device.bondState == BluetoothDevice.BOND_BONDED -> "Already paired with Android."
+                                device.createBond() -> "Complete pairing on your phone."
+                                else -> "This monitor didn’t start pairing."
+                            }
+                        }.getOrElse { "Check Bluetooth and Nearby devices permission." }
+                    }) { Text("Pair with Android if required") }
+                }
+                message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+fun HeartGraph(night: Night) {
+    val context = LocalContext.current
+    var points by remember(night.start, night.end) { mutableStateOf(emptyList<HeartPoint>()) }
+    var readError by remember(night.start, night.end) { mutableStateOf(false) }
+    LaunchedEffect(night.start, night.end) {
+        try { points = withContext(Dispatchers.IO) { Heart.read(context, night) } }
+        catch (_: java.io.IOException) { readError = true }
+    }
+    if (readError) {
+        Text("Couldn’t read this night’s heart rate data.", color = MaterialTheme.colorScheme.error)
+        return
+    }
+    if (points.isEmpty()) return
+    val low = points.minOf { it.bpm }
+    val high = points.maxOf { it.bpm }
+    val average = points.sumOf { it.bpm } / points.size
+    val duration = ((night.end.takeIf { it > 0 } ?: now()) - night.start).coerceAtLeast(1)
+    val ink = MaterialTheme.colorScheme.onTertiaryContainer
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Favorite, null, Modifier.size(18.dp))
+                Text("Heart rate", style = MaterialTheme.typography.titleMedium)
+            }
+            Text("$average bpm average", style = MaterialTheme.typography.headlineSmall)
+            Text("$low–$high bpm · ${points.size} readings", style = MaterialTheme.typography.labelMedium)
+            Canvas(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)) {
+                for (i in 0..2) {
+                    val y = size.height * i / 2f
+                    drawLine(ink.copy(alpha = .16f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                }
+                var previous: Offset? = null
+                var last = 0L
+                points.forEach { point ->
+                    val xy = Offset(size.width * point.offset / duration, size.height * (high + 3 - point.bpm) / (high - low + 6))
+                    val start = previous
+                    if (start != null && point.offset - last <= 30000) drawLine(ink, start, xy, 1.6.dp.toPx(), StrokeCap.Round)
+                    else drawCircle(ink, 2.dp.toPx(), xy)
+                    previous = xy
+                    last = point.offset
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(clock(night.start).toString().take(5), style = MaterialTheme.typography.labelSmall)
+                Text(clock(night.start + duration).toString().take(5), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
