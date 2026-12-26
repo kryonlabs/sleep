@@ -15,7 +15,14 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildTypes { debug { applicationIdSuffix = ".debug" } }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        create("moto") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".moto.debug"
+        }
+    }
+    if (providers.gradleProperty("motoTest").isPresent) testBuildType = "moto"
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
