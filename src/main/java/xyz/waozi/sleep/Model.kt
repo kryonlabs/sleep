@@ -123,6 +123,11 @@ interface Store {
         return count
     }
 
+    @Query("""UPDATE Night SET start=:start, end=:end WHERE start=:old AND end>0 AND movement=''
+        AND :start < :end AND NOT EXISTS (SELECT 1 FROM Night WHERE start != :old
+        AND start < :end AND (end=0 OR end > :start))""")
+    suspend fun retime(old: Long, start: Long, end: Long): Int
+
     @Query("DELETE FROM Night WHERE start=:start AND end>0") suspend fun remove(start: Long)
 
     @Query("SELECT * FROM Wake ORDER BY minute") fun alarms(): Flow<List<Wake>>

@@ -97,6 +97,8 @@ private fun SleepHome() {
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var addingNight by rememberSaveable { mutableStateOf(false) }
+    var editingNight by rememberSaveable { mutableStateOf<Long?>(null) }
+    var patterns by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(false) }
     var exact by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -328,6 +330,14 @@ private fun SleepHome() {
                     val visible = if (query.isBlank()) history else history.filter { it.matches(query) }
                     if (searching) item { Text("${visible.size} matching entries", color = mint) }
                     item { SleepTrends(visible, stamp, goal) }
+                    if (!searching && history.isNotEmpty()) {
+                        item {
+                            TextButton({ patterns = !patterns }, Modifier.fillMaxWidth()) {
+                                Text(if (patterns) "Hide night patterns" else "Explore night patterns")
+                            }
+                        }
+                        if (patterns) item { Insights(history, goal) }
+                    }
                     item {
                         OutlinedButton({ addingNight = true }, Modifier.fillMaxWidth()) {
                             Text("Log sleep manually")
@@ -340,7 +350,7 @@ private fun SleepHome() {
                                 color = dim,
                             )
                         }
-                    items(visible, key = { it.start }) { entry -> DiaryEntry(entry, store) }
+                    items(visible, key = { it.start }) { entry -> DiaryEntry(entry, store) { editingNight = entry.start } }
                 }
             }
         }
@@ -372,11 +382,15 @@ private fun SleepHome() {
                 }
             },
         )
-    if (addingNight)
-        ManualNight(nights, goal, { addingNight = false }) { entry ->
+    val original = history.find { it.start == editingNight }
+    if (addingNight || original != null)
+        ManualNight(nights, goal, original, { addingNight = false; editingNight = null }) { entry ->
             scope.launch {
-                store.save(entry)
+                val saved = if (original == null) store.importNights(listOf(entry)) == 1
+                    else store.retime(original.start, entry.start, entry.end) == 1
                 addingNight = false
+                editingNight = null
+                if (!saved) snack.showSnackbar("The diary changed. Check the times and try again.")
             }
         }
     if (target) {
@@ -536,7 +550,7 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
 }
 
 @Composable
-private fun DiaryEntry(entry: Night, store: Store) {
+private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var note by rememberSaveable(entry.start) { mutableStateOf(entry.note) }
@@ -554,29 +568,12 @@ private fun DiaryEntry(entry: Night, store: Store) {
                     color = dim,
                 )
             }
+            if (entry.movement.isEmpty()) IconButton(edit, enabled = note == entry.note) {
+                Icon(Icons.Rounded.Edit, "Edit sleep times")
+            }
             IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete night") }
         }
-        if (entry.movement.isEmpty()) Text("Logged manually", color = dim)
-        else {
-            Text("Phone movement", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = dim)
-            Canvas(Modifier.fillMaxWidth().height(54.dp).padding(vertical = 6.dp)) {
-                val values = entry.movement
-                val count = minOf(90, values.length)
-                repeat(count) { i ->
-                    val peak =
-                        values
-                            .substring(i * values.length / count, (i + 1) * values.length / count)
-                            .max() - 'A'
-                    val x = size.width * (i + .5f) / count
-                    drawLine(
-                        mint,
-                        Offset(x, size.height),
-                        Offset(x, size.height * (25 - peak) / 26),
-                        minOf(6.dp.toPx(), size.width / count * .7f),
-                    )
-                }
-            }
-        }
+        NightDetails(entry)
         Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(
@@ -764,21 +761,21 @@ class RingingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ManualNight(nights: List<Night>, goal: Int, close: () -> Unit, save: (Night) -> Unit) {
+private fun ManualNight(nights: List<Night>, goal: Int, original: Night?, close: () -> Unit, save: (Night) -> Unit) {
     val ctx = LocalContext.current
-    var end by rememberSaveable { mutableLongStateOf(now() / 60000 * 60000) }
-    var start by rememberSaveable { mutableLongStateOf(end - goal * 60000L) }
+    var end by rememberSaveable { mutableLongStateOf(original?.end ?: (now() / 60000 * 60000)) }
+    var start by rememberSaveable { mutableLongStateOf(original?.start ?: (end - goal * 60000L)) }
     val error =
         when {
             start >= end -> "Choose a wake time after bedtime."
             end > now() -> "Wake time must be in the past."
-            nights.any { it.start < end && (it.end == 0L || it.end > start) } ->
+            nights.any { it.start != original?.start && it.start < end && (it.end == 0L || it.end > start) } ->
                 "This overlaps an existing recording."
             else -> null
         }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Log sleep") },
+        title = { Text(if (original == null) "Log sleep" else "Edit sleep times") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 listOf("Bedtime" to start, "Wake time" to end).forEach { (label, value) ->

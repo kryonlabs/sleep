@@ -33,7 +33,28 @@ class FeaturesTest {
             assertEquals(listOf(existing, original), store.records())
             assertTrue(runCatching { store.importNights(listOf(Night(5000, 7000), Night(6000, 8000))) }.isFailure)
             assertEquals(2, store.records().size)
+            assertEquals(0, store.retime(3500, 1500, 4000))
+            assertEquals(0, store.retime(1000, 1500, 2500))
+            assertEquals(1, store.retime(3500, 3000, 5000))
+            assertEquals("keep", store.records().first().note)
         } finally { db.close() }
+    }
+
+    @Test fun upgradeExistingAlarmsAndDiary() = runBlocking {
+        val ctx = ui.activity
+        val name = "upgrade-test.db"
+        ctx.openOrCreateDatabase(name, 0, null).use { db ->
+            db.execSQL("""CREATE TABLE IF NOT EXISTS `Night` (`start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `movement` TEXT NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`start`))""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS `Wake` (`id` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `days` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `snooze` INTEGER NOT NULL, `label` TEXT NOT NULL, `smart` INTEGER NOT NULL, `skipUntil` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            db.execSQL("INSERT INTO Night VALUES (100, 200, 'AZ', 'Original')")
+            db.execSQL("INSERT INTO Wake VALUES (9, 420, 31, 1, 0, 'Weekdays', 1, 0)")
+            db.version = 1
+        }
+        val db = Room.databaseBuilder(ctx, SleepDb::class.java, name).build()
+        try {
+            assertEquals(Night(100, 200, "AZ", "Original"), db.store().records().single())
+            assertEquals(Wake(9, 420, 31, label = "Weekdays", smart = true), db.store().alarm(9))
+        } finally { db.close(); ctx.deleteDatabase(name) }
     }
 
     @Test fun challengeRejectsBypassAndAllowsCorrectAnswer() {
