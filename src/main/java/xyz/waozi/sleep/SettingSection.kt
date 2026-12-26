@@ -7,6 +7,7 @@ internal enum class SettingSection(val group: String, private val keywords: Stri
     BACKUPS("Diary data", "daily diary backups cloud snapshot folder restore"),
     HEALTH("Health & tracking", "health connect read write stages sync"),
     AUTO("Health & tracking", "automatic sleep detection google play activity recognition"),
+    HEART("Connected devices", "overnight heart rate bluetooth monitor wearable sensor pulse"),
     HUE("Connected devices", "philips hue sunrise lighting bridge wake alarm"),
     EVENTS("Connected devices", "automation events webhook broadcast android https");
 

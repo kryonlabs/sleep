@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Record overnight heart rate from a Bluetooth LE monitor and review the graph in Diary.
+- Play an HTTPS radio stream or mix stereo binaural tones with sleep sounds.
+
 - Explore the redesigned night theme, search settings and choose sound mixes for drizzle, coast or storm.
 - Pair a Philips Hue bridge and brighten selected lights gradually before alarms.
 

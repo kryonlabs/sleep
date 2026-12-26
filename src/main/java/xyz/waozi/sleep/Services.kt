@@ -336,10 +336,10 @@ class Tracker : Service(), SensorEventListener {
             .setContentIntent(home())
             .addAction(action(STOP))
             .build()
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 29) {
             val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-            val mic = if (audio || sonar) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            startForeground(1, notification, base or mic)
+            val mic = if (Build.VERSION.SDK_INT >= 30 && (audio || sonar)) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            startForeground(1, notification, base or mic or Heart.serviceType(this))
         } else startForeground(1, notification)
         if (intent?.action == STOP) {
             finishNight()
@@ -376,6 +376,7 @@ class Tracker : Service(), SensorEventListener {
         finishing = true
         ticker?.cancel()
         Sonar.stop()
+        Heart.stop()
         SleepAudio.stop()
         sensors.unregisterListener(this)
         scope.launch {
@@ -403,6 +404,7 @@ class Tracker : Service(), SensorEventListener {
             scope.launch {
                 var night = app.store.active() ?: Night(now(), sonar = sonar).also { app.store.save(it) }
                 session = night
+                Heart.start(applicationContext, night.start)
                 if (audio) SleepAudio.start(applicationContext, night.start)
                 running.value = true
                 Automation.emit(this@Tracker, AutomationEvent.SLEEP_TRACKING_STARTED)
@@ -454,6 +456,7 @@ class Tracker : Service(), SensorEventListener {
 
     override fun onDestroy() {
         Sonar.stop()
+        Heart.stop()
         SleepAudio.stop()
         scope.cancel()
         running.value = false

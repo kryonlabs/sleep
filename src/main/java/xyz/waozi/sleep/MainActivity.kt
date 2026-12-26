@@ -411,6 +411,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 SettingSection.BACKUPS -> CloudBackupSettings()
                                 SettingSection.HEALTH -> HealthSettings()
                                 SettingSection.AUTO -> AutoSleepSettings()
+                                SettingSection.HEART -> HeartSettings(active != null || sonarBusy)
                                 SettingSection.HUE -> HueSettings()
                                 SettingSection.EVENTS -> AutomationSettings()
                             }
@@ -635,6 +636,7 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
         }
         NightDetails(entry)
         HealthStages(entry)
+        HeartGraph(entry)
         Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(
@@ -665,6 +667,7 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
                     if (withContext(Dispatchers.IO) { SleepAudio.delete(context, entry.start) }) {
                         store.remove(entry.start)
                         clearHealthStages(context, entry)
+                        withContext(Dispatchers.IO) { Heart.delete(context, entry.start) }
                     }
                     else android.widget.Toast.makeText(context, "Could not remove sound files. Try again.", android.widget.Toast.LENGTH_LONG).show()
                 } }) { Text("Delete") }

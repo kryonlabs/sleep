@@ -1,4 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
@@ -49,7 +56,7 @@
         </receiver>
         <activity android:name=".RingingActivity" android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true" android:launchMode="singleTask" android:exported="false"/>
         <service android:name=".CloudBackupJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
-        <service android:name=".Tracker" android:exported="false" android:foregroundServiceType="specialUse|microphone">
+        <service android:name=".Tracker" android:exported="false" android:foregroundServiceType="specialUse|microphone|connectedDevice">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started overnight accelerometer recording with an ongoing stop action"/>
         </service>
         <service android:name=".WindDownService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
