@@ -81,7 +81,7 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.challenge) {
         val kind = w.puzzle.substringBefore(':')
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary", "Walk", "Tiles")) {
+            for (mode in listOf("Math", "Memory", "Numbers", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary", "Walk", "Tiles")) {
                 FilterChip(kind == mode, {
                     if (mode == "Walk" && android.os.Build.VERSION.SDK_INT >= 29 && !ctx.autoAllowed)
                         walking.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
@@ -91,6 +91,7 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
                 } != false)
             }
         }
+        if (kind == "Numbers") Text("Tap 1 through 9 in order on a shuffled grid. A wrong tap restarts the count.", color = dim)
         if (kind == "Dream diary") Text("Write at least 10 letters or digits to dismiss. The entry is saved in your local dream diary.", color = dim)
         if (kind == "QR" || kind == "NFC") {
             Text("Keep the original ${if (kind == "QR") "QR code" else "NFC tag"} available. You must scan it again to dismiss. Only a fingerprint is saved.", color = dim)
@@ -118,6 +119,7 @@ fun RingControls() {
     }
     if (w.challenge) {
         when (val kind = w.puzzle.substringBefore(':')) {
+            "Numbers" -> NumberChallenge(sequence, answer) { answer = it }
             "Tiles" -> TileChallenge(sequence) { answer = sequence }
             "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
                 else Text("Completed", color = mint)
@@ -145,6 +147,7 @@ fun RingControls() {
     }
     Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
         enabled = !w.challenge || (if (w.puzzle == "Math") answer.toIntOrNull() == problem.first + problem.second
+            else if (w.puzzle == "Numbers") solvedNumbers(sequence, answer)
             else if (w.puzzle == "Dream diary") validDream(answer)
             else answer.isNotEmpty() && answer == sequence)) { Text("Dismiss") }
 }

@@ -163,6 +163,7 @@ class Ringer : Service() {
             if (intent.action == DISMISS && wake.challenge) {
                 val response = intent.getStringExtra("sequence").orEmpty()
                 val correct = if (wake.puzzle == "Math") intent.getIntExtra("answer", -1) == a + b
+                    else if (wake.puzzle == "Numbers") solvedNumbers(sequence.value, response)
                     else if (wake.puzzle == "Dream diary") validDream(response)
                     else sequence.value.isNotEmpty() && response == sequence.value
                 if (!correct) return START_NOT_STICKY
@@ -224,6 +225,7 @@ class Ringer : Service() {
         problem.value = (12..69).random() to (11..29).random()
         sequence.value = when (wake.puzzle.substringBefore(':')) {
             "Shake", "Light", "Maze", "Flags", "Pairs", "Walk", "Tiles" -> kotlin.random.Random.nextInt().toString()
+            "Numbers" -> newNumberGrid()
             "Piano" -> List(5) { (0..6).random() }.joinToString("")
             "QR", "NFC" -> wake.puzzle.substringAfter(':', "")
             "Sheep" -> (0..8).shuffled().take(3).joinToString("")
