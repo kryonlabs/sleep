@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ChallengeRulesTest {
     @Test fun eachChallengeRejectsBlankAnswersAndAcceptsItsSolution() {
-        val puzzles = listOf("Math", "Numbers", "Dream diary", "Memory", "Typing", "Shake", "Walk",
+        val puzzles = listOf("Math", "Numbers", "Odd one out", "Dream diary", "Memory", "Typing", "Shake", "Walk",
             "Light", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "NFC:tag")
         val displayed = challengeGroups.values.flatten()
         assertEquals(puzzles.size, displayed.size)
@@ -17,6 +17,7 @@ class ChallengeRulesTest {
             val answer = when (puzzle) {
                 "Math" -> (sum.first + sum.second).toString()
                 "Dream diary" -> "A long walk in the rain"
+                "Odd one out" -> sequence.replace(":", "/taps:")
                 "Numbers" -> ('1'..'9').fold("") { path, digit ->
                     tapNumber(sequence, path, sequence.substringAfter(':').indexOf(digit))
                 }
@@ -24,6 +25,14 @@ class ChallengeRulesTest {
             }
             assertTrue(puzzle, challengeSolved(puzzle, sum, sequence, answer))
         }
+    }
+
+    @Test fun oddSymbolRequiresThreeCorrectTapsForThisRing() {
+        assertTrue(oddAnswer("ring:283", "ring/taps:283"))
+        for (wrong in listOf("ring:283", "ring/taps:28", "previous/taps:283", "ring/taps:238")) {
+            assertFalse(oddAnswer("ring:283", wrong))
+        }
+        assertFalse(oddAnswer("ring:222", "ring/taps:222"))
     }
 
     @Test fun pairedScanAndNumericIntentUseExpectedChallenge() {

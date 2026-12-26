@@ -172,6 +172,7 @@ private fun ChallengeContent(
     practice: Boolean = false, change: (String) -> Unit
 ) {
     when (val kind = puzzle.substringBefore(':')) {
+        "Odd one out" -> OddChallenge(sequence, answer, change)
         "Numbers" -> NumberChallenge(sequence, answer) { change(it) }
         "Tiles" -> TileChallenge(sequence) { change(sequence) }
         "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { change(it) }
