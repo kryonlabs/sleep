@@ -25,6 +25,15 @@ class StageTimelineTest {
         assertEquals(expected, stageTimeline(night, reports.reversed()))
     }
 
+    @Test fun inspectionIncludesLeadingInternalAndTrailingGapsWithoutChangingTotals() {
+        val spans = listOf(StageSpan(110, 130, deep), StageSpan(130, 145, rem), StageSpan(150, 180, deep))
+        val gap = Session.STAGE_TYPE_UNKNOWN
+        assertEquals(listOf(StageSpan(100, 110, gap), spans[0], spans[1], StageSpan(145, 150, gap),
+            spans[2], StageSpan(180, 200, gap)), inspectableStages(night, spans))
+        assertEquals(mapOf(deep to 50L, rem to 15L), stageTotals(spans))
+        assertEquals(listOf(StageSpan(100, 200, gap)), inspectableStages(night, emptyList()))
+    }
+
     @Test fun absentInvalidOrOutsideStagesYieldNoTimeline() {
         assertTrue(stageTimeline(night, listOf(StageSpan(50, 100, deep), StageSpan(110, 90, rem), StageSpan(120, 150, -1))).isEmpty())
         assertTrue(decodeStages(encodeStages(emptyList())).isEmpty())

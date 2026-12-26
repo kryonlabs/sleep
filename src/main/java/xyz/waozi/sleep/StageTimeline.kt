@@ -44,6 +44,17 @@ internal fun stageTimeline(night: Night, observations: List<StageSpan>): List<St
     return result
 }
 
+// For inspection only. Gaps never count towards a reported stage or leave the device.
+internal fun inspectableStages(night: Night, spans: List<StageSpan>): List<StageSpan> = buildList {
+    var cursor = night.start
+    for (span in spans) {
+        if (cursor < span.start) add(StageSpan(cursor, span.start, Session.STAGE_TYPE_UNKNOWN))
+        add(span)
+        cursor = span.end
+    }
+    if (cursor < night.end) add(StageSpan(cursor, night.end, Session.STAGE_TYPE_UNKNOWN))
+}
+
 internal fun stageTotals(spans: List<StageSpan>) = spans.groupBy { it.type }
     .mapValues { (_, group) -> group.sumOf { it.end - it.start } }
 

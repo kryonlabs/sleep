@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Review sleep stages imported from Sleep as Android CSV and ZIP files separately from Health Connect.
+- Import sleep stages from Sleep as Android CSV or ZIP and inspect individual intervals in both imported and Health Connect charts.
 
 - Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
 - Inspect individual heart rate readings and view a night’s Health Connect readings separately for each source app.

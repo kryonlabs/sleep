@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -119,21 +125,56 @@ private fun StageChart(entry: Night, spans: List<StageSpan>, title: String) {
     val totals = remember(spans) { stageTotals(spans) }
     val length = entry.end - entry.start
     val colors = listOf(0xfff2a275, 0xffffcf87, 0xffffaebc, 0xffd9aaff, 0xff8cdbe4, 0xff8b9cff, 0xffaae6bf)
+    val intervals = remember(entry.start, entry.end, spans) { inspectableStages(entry, spans) }
+    var inspecting by rememberSaveable { mutableStateOf(false) }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val selected = index.coerceIn(intervals.indices)
+    val current = intervals[selected]
     Text(title, style = MaterialTheme.typography.titleMedium)
-    stageLabels.entries.forEachIndexed { index, (type, label) ->
+    stageLabels.entries.forEachIndexed { colorIndex, (type, label) ->
         val total = totals[type] ?: return@forEachIndexed
-        val color = Color(colors[index])
+        val color = Color(colors[colorIndex])
         Text("$label · ${stageDuration(total)}", color = color)
-        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(16.dp).pointerInput(intervals) {
+            detectTapGestures { point ->
+                val offset = (point.x.toDouble() / size.width.coerceAtLeast(1) * length).toLong()
+                val time = entry.start + offset.coerceIn(0, length - 1)
+                index = intervals.indexOfFirst { it.end > time }
+                inspecting = true
+            }
+        }) {
             drawRect(Color.White.copy(alpha = 0.08f))
             for (span in spans) if (span.type == type) {
                 val x = size.width * (span.start - entry.start) / length
                 drawRect(color, Offset(x, 0f), Size(size.width * (span.end - span.start) / length, size.height))
             }
+            if (inspecting) {
+                val x = size.width * (current.start - entry.start + (current.end - current.start) / 2) / length
+                drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+            }
         }
     }
     val missing = length - totals.values.sum()
     if (missing > 0) Text("Missing or conflicting · ${stageDuration(missing)}")
+    TextButton(onClick = { inspecting = !inspecting }) {
+        Text(if (inspecting) "Hide intervals" else "Inspect stages")
+    }
+    if (inspecting) {
+        val label = stageLabels[current.type] ?: "Missing or conflicting"
+        val start = clock(current.start).format(timeFormat)
+        val end = clock(current.end).format(timeFormat)
+        val detail = "$label · $start – $end · ${stageDuration(current.end - current.start)}"
+        Text(detail, color = lilac)
+        if (intervals.size > 1) {
+            Slider(selected.toFloat(), { index = it.roundToInt() },
+                modifier = Modifier.semantics { contentDescription = "$title, $detail" },
+                valueRange = 0f..intervals.lastIndex.toFloat(), steps = if (intervals.size <= 102) intervals.size - 2 else 0)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ index = selected - 1 }, enabled = selected > 0) { Text("Earlier") }
+                TextButton({ index = selected + 1 }, enabled = selected < intervals.lastIndex) { Text("Later") }
+            }
+        }
+    }
 }
 
 private fun stageDuration(ms: Long) = if (ms < 60000) "<1 min" else duration(ms / 60000)
