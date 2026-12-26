@@ -162,10 +162,8 @@ class Ringer : Service() {
             val (a, b) = problem.value
             if (intent.action == DISMISS && wake.challenge) {
                 val response = intent.getStringExtra("sequence").orEmpty()
-                val correct = if (wake.puzzle == "Math") intent.getIntExtra("answer", -1) == a + b
-                    else if (wake.puzzle == "Numbers") solvedNumbers(sequence.value, response)
-                    else if (wake.puzzle == "Dream diary") validDream(response)
-                    else sequence.value.isNotEmpty() && response == sequence.value
+                val correct = challengeSolved(wake.puzzle, a to b, sequence.value, response,
+                    intent.getIntExtra("answer", -1))
                 if (!correct) return START_NOT_STICKY
                 if (wake.puzzle == "Dream diary") {
                     val dream = Dream(now(), response.trim())
@@ -222,17 +220,8 @@ class Ringer : Service() {
         val wake = intent.getSerializableExtra("wake") as Wake
         stopService(Intent(this, WindDownService::class.java))
         controls.value = wake
-        problem.value = (12..69).random() to (11..29).random()
-        sequence.value = when (wake.puzzle.substringBefore(':')) {
-            "Shake", "Light", "Maze", "Flags", "Pairs", "Walk", "Tiles" -> kotlin.random.Random.nextInt().toString()
-            "Numbers" -> newNumberGrid()
-            "Piano" -> List(5) { (0..6).random() }.joinToString("")
-            "QR", "NFC" -> wake.puzzle.substringAfter(':', "")
-            "Sheep" -> (0..8).shuffled().take(3).joinToString("")
-            "Memory" -> (1..9).shuffled().take(5).joinToString("")
-            "Typing" -> listOf("rise", "sun", "light", "awake", "dawn", "sky", "morning").shuffled().take(3).joinToString(" ")
-            else -> ""
-        }
+        problem.value = challengeSum()
+        sequence.value = challengeSequence(wake.puzzle)
         val label = wake.label
         val open =
             PendingIntent.getActivity(this, 1, Intent(this, RingingActivity::class.java), FLAGS)

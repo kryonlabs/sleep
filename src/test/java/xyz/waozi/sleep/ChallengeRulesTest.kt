@@ -1,0 +1,36 @@
+package xyz.waozi.sleep
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ChallengeRulesTest {
+    @Test fun eachChallengeRejectsBlankAnswersAndAcceptsItsSolution() {
+        val puzzles = listOf("Math", "Numbers", "Dream diary", "Memory", "Typing", "Shake", "Walk",
+            "Light", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "NFC:tag")
+        for (puzzle in puzzles) {
+            val sum = challengeSum()
+            val sequence = challengeSequence(puzzle)
+            assertFalse(puzzle, challengeSolved(puzzle, sum, sequence, ""))
+            val answer = when (puzzle) {
+                "Math" -> (sum.first + sum.second).toString()
+                "Dream diary" -> "A long walk in the rain"
+                "Numbers" -> ('1'..'9').fold("") { path, digit ->
+                    tapNumber(sequence, path, sequence.substringAfter(':').indexOf(digit))
+                }
+                else -> sequence
+            }
+            assertTrue(puzzle, challengeSolved(puzzle, sum, sequence, answer))
+        }
+    }
+
+    @Test fun pairedScanAndNumericIntentUseExpectedChallenge() {
+        val sum = 12 to 17
+        for (kind in listOf("QR", "NFC")) {
+            assertFalse(challengeSolved(kind, sum, challengeSequence(kind), ""))
+            assertFalse(challengeSolved("$kind:key", sum, challengeSequence("$kind:key"), "other"))
+        }
+        assertFalse(challengeSolved("Math", sum, "", "29", -1))
+        assertTrue(challengeSolved("Math", sum, "", "", 29))
+        assertFalse(challengeSolved("Dream diary", sum, "", ".........1"))
+    }
+}

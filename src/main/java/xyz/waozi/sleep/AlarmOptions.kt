@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,6 +92,9 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
                 } != false)
             }
         }
+        if (kind !in listOf("QR", "NFC") || w.puzzle.substringAfter(':', "").isNotEmpty()) {
+            ChallengePractice(w.puzzle)
+        }
         if (kind == "Numbers") Text("Tap 1 through 9 in order on a shuffled grid. A wrong tap restarts the count.", color = dim)
         if (kind == "Dream diary") Text("Write at least 10 letters or digits to dismiss. The entry is saved in your local dream diary.", color = dim)
         if (kind == "QR" || kind == "NFC") {
@@ -118,38 +122,73 @@ fun RingControls() {
         Spacer(Modifier.height(12.dp))
     }
     if (w.challenge) {
-        when (val kind = w.puzzle.substringBefore(':')) {
-            "Numbers" -> NumberChallenge(sequence, answer) { answer = it }
-            "Tiles" -> TileChallenge(sequence) { answer = sequence }
-            "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
-                else Text("Completed", color = mint)
-            "Dream diary" -> OutlinedTextField(answer, { if (it.length <= 4000) answer = it },
-                label = { Text("What do you remember?") }, maxLines = 4,
-                supportingText = { Text("Save to dream diary · ${answer.count(Char::isLetterOrDigit)} of 10 letters or digits") })
-            "Flags" -> FlagsChallenge(sequence) { answer = sequence }
-            "Pairs" -> PairsChallenge(sequence) { answer = sequence }
-            "Maze" -> MazeChallenge(sequence) { answer = sequence }
-            "Piano" -> PianoChallenge(sequence, answer) { answer = it }
-            "NFC", "QR" -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { answer = it }
-                else Text("Matched", color = mint)
-            "Sheep" -> SheepChallenge(sequence, answer) { answer = it }
-            "Memory" -> MemoryChallenge(sequence, answer) { answer = it }
-            "Typing" -> {
-                Text("Type these words", color = dim)
-                Text(sequence, color = mint, style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(answer, { answer = it }, label = { Text("Your answer") }, singleLine = true)
-            }
-            "Math" -> OutlinedTextField(answer, { answer = it.filter(Char::isDigit).take(3) },
-                label = { Text("${problem.first} + ${problem.second} = ?") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-        }
+        ChallengeContent(w.puzzle, problem, sequence, answer) { answer = it }
         Spacer(Modifier.height(12.dp))
     }
     Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
-        enabled = !w.challenge || (if (w.puzzle == "Math") answer.toIntOrNull() == problem.first + problem.second
-            else if (w.puzzle == "Numbers") solvedNumbers(sequence, answer)
-            else if (w.puzzle == "Dream diary") validDream(answer)
-            else answer.isNotEmpty() && answer == sequence)) { Text("Dismiss") }
+        enabled = !w.challenge || challengeSolved(w.puzzle, problem, sequence, answer)) { Text("Dismiss") }
+}
+
+@Composable
+internal fun ChallengePractice(puzzle: String) {
+    var open by remember(puzzle) { mutableStateOf(false) }
+    OutlinedButton({ open = true }) { Text("Try ${puzzle.substringBefore(':')} challenge") }
+    if (!open) return
+    var round by remember { mutableIntStateOf(0) }
+    key(puzzle, round) {
+        val problem = remember { challengeSum() }
+        val sequence = remember { challengeSequence(puzzle) }
+        var answer by remember { mutableStateOf("") }
+        val solved = challengeSolved(puzzle, problem, sequence, answer)
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(if (solved) "Challenge complete" else "Practice · ${puzzle.substringBefore(':')}") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (solved) Text("You can dismiss the alarm with this challenge.")
+                    else {
+                        Text("Practice only. No alarm or entry will be saved.", style = MaterialTheme.typography.bodySmall)
+                        ChallengeContent(puzzle, problem, sequence, answer, practice = true) { answer = it }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ open = false }) { Text("Close") } },
+            dismissButton = { TextButton({ round++ }) { Text("Try again") } }
+        )
+    }
+}
+
+@Composable
+private fun ChallengeContent(
+    puzzle: String, problem: Pair<Int, Int>, sequence: String, answer: String,
+    practice: Boolean = false, change: (String) -> Unit
+) {
+    when (val kind = puzzle.substringBefore(':')) {
+        "Numbers" -> NumberChallenge(sequence, answer) { change(it) }
+        "Tiles" -> TileChallenge(sequence) { change(sequence) }
+        "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { change(it) }
+            else Text("Completed", color = mint)
+        "Dream diary" -> OutlinedTextField(answer, { if (it.length <= 4000) change(it) },
+            label = { Text("What do you remember?") }, maxLines = 4,
+            supportingText = { Text((if (practice) "Practice" else "Save to dream diary") + " · ${answer.count(Char::isLetterOrDigit)} of 10 letters or digits") })
+        "Flags" -> FlagsChallenge(sequence) { change(sequence) }
+        "Pairs" -> PairsChallenge(sequence) { change(sequence) }
+        "Maze" -> MazeChallenge(sequence) { change(sequence) }
+        "Piano" -> PianoChallenge(sequence, answer) { change(it) }
+        "NFC", "QR" -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { change(it) }
+            else Text("Matched", color = mint)
+        "Sheep" -> SheepChallenge(sequence, answer) { change(it) }
+        "Memory" -> MemoryChallenge(sequence, answer) { change(it) }
+        "Typing" -> {
+            Text("Type these words", color = dim)
+            Text(sequence, color = mint, style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(answer, { change(it) }, label = { Text("Your answer") }, singleLine = true)
+        }
+        "Math" -> OutlinedTextField(answer, { change(it.filter(Char::isDigit).take(3)) },
+            label = { Text("${problem.first} + ${problem.second} = ?") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+    }
 }
 
 @Composable
