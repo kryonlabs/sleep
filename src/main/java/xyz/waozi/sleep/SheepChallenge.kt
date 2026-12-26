@@ -14,12 +14,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SheepChallenge(sequence: String, answer: String, change: (String) -> Unit) {
+internal fun SheepChallenge(sequence: String, answer: String, change: (String) -> Unit) = Column {
     var missed by rememberSaveable(sequence) { mutableStateOf(false) }
-    if (sequence.isEmpty()) return
+    if (sequence.isEmpty()) return@Column
     if (answer == sequence) {
         Text("All three sheep are awake", color = mint)
-        return
+        return@Column
     }
     val target = sequence[answer.length].digitToInt()
     val face = MaterialTheme.colorScheme.background

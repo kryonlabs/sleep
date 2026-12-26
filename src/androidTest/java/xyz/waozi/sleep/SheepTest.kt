@@ -19,7 +19,10 @@ class SheepTest {
         correct()
         ui.onAllNodesWithContentDescription("Awake sheep")[0].performClick()
         ui.onNodeWithText("Tap the sleeping sheep · 1 of 3").assertExists()
-        repeat(3) { correct() }
+        repeat(3) { round ->
+            ui.onNodeWithText("Tap the sleeping sheep · ${round + 1} of 3").assertIsDisplayed()
+            correct()
+        }
         ui.onNodeWithText("All three sheep are awake").assertExists()
     }
 }
