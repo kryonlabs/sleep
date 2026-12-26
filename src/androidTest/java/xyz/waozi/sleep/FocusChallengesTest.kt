@@ -51,7 +51,8 @@ class FocusChallengesTest {
             it.config[SemanticsProperties.Text].single().text
         }
         assertEquals(9, symbols.size)
-        fun tap(text: String) = ui.onNodeWithText(text).performScrollTo().performClick()
+        fun tap(text: String) = ui.onNode(hasText(text) and hasAnyAncestor(isDialog()))
+            .performScrollTo().performClick()
         fun target() = symbols.indices.single {
             ui.onAllNodesWithText("Find ${symbols[it]} ·", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
