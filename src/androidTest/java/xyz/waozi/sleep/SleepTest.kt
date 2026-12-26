@@ -1,0 +1,80 @@
+package xyz.waozi.sleep
+
+import android.app.AlarmManager
+import android.content.Intent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.*
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SleepTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun tap(text: String) {
+        val match = hasText(text, substring = true)
+        ui.waitUntil(15000) { ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(match).performScrollTo().performClick()
+    }
+
+    @Test
+    fun trackingAndDiary() {
+        tap("Start sleep")
+        ui.waitUntil(15000) { Tracker.running.value }
+        tap("Finish sleep")
+        ui.waitUntil(15000) { !Tracker.running.value }
+        ui.onNodeWithText("Diary").performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Phone movement"))
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("Quiet night")
+        ui.onNodeWithContentDescription("Save note").performClick()
+        val store = ui.activity.app.store
+        ui.waitUntil(10000) {
+            runBlocking { store.nights().first().any { it.note == "Quiet night" } }
+        }
+        ui.activityRule.scenario.recreate()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Quiet night"))
+        ui.onNodeWithContentDescription("Delete night").performClick()
+        ui.onNodeWithText("Delete").performClick()
+        ui.waitUntil(15000) { runBlocking { store.nights().first().isEmpty() } }
+        tap("Log sleep manually")
+        ui.onNodeWithText("Save night").performClick()
+        ui.waitUntil(10000) {
+            runBlocking { store.nights().first().singleOrNull()?.minutes() == 480L }
+        }
+    }
+
+    @Test
+    fun alarmEditor() {
+        ui.onNodeWithText("Alarms").performClick()
+        tap("Add alarm")
+        ui.onNode(hasSetTextAction()).performTextReplacement("Morning")
+        ui.onNodeWithText("Save alarm").performClick()
+        val store = ui.activity.app.store
+        ui.waitUntil(10000) { runBlocking { store.alarms().first().any { it.label == "Morning" } } }
+        tap("Morning")
+        tap("Delete alarm")
+        ui.waitUntil(10000) { runBlocking { store.alarms().first().isEmpty() } }
+    }
+
+    @Test
+    fun alarmAndSnooze() {
+        val ctx = ui.activity
+        val alarm = Wake(4242, 420, snooze = now() + 6000, label = "Sleep test")
+        try {
+            runBlocking { ctx.change(alarm) }
+            Assert.assertNotNull(ctx.getSystemService(AlarmManager::class.java)!!.nextAlarmClock)
+            ui.waitUntil(25000) { Ringer.ringing.value == alarm.label }
+            ctx.startService(Intent(ctx, Ringer::class.java).setAction(Ringer.SNOOZE))
+            ui.waitUntil(10000) {
+                Ringer.ringing.value == null &&
+                    runBlocking { (ctx.app.store.alarm(alarm.id)?.snooze ?: 0) > now() + 550000 }
+            }
+        } finally {
+            ctx.stopService(Intent(ctx, Ringer::class.java))
+            runBlocking { ctx.change(alarm, true) }
+        }
+    }
+}

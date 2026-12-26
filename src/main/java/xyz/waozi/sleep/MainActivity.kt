@@ -1,0 +1,748 @@
+package xyz.waozi.sleep
+
+import android.Manifest
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.*
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.map
+
+private val night = Color(0xff0e1121)
+private val panel = Color(0xff1c2037)
+private val lilac = Color(0xffc2bcff)
+private val mint = Color(0xff89dfd1)
+private val dim = Color(0xffacb0cb)
+private val sleepColors =
+    darkColorScheme(
+        primary = lilac,
+        onPrimary = Color(0xff242047),
+        background = night,
+        surface = panel,
+        surfaceContainer = panel,
+        secondaryContainer = Color(0xff3d3b64),
+        secondary = mint,
+    )
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { MaterialTheme(colorScheme = sleepColors) { SleepHome() } }
+    }
+}
+
+@Composable
+private fun tick(): Long {
+    val stamp by
+        produceState(now()) {
+            while (true) {
+                delay(1000)
+                value = now()
+            }
+        }
+    return stamp
+}
+
+@Composable
+private fun SleepHome() {
+    val ctx = LocalContext.current
+    val store = ctx.app.store
+    val nights by remember { store.nights() }.collectAsStateWithLifecycle(emptyList())
+    val wakes by remember { store.alarms() }.collectAsStateWithLifecycle(emptyList())
+    val goal by
+        remember { ctx.settings.data.map { it[goalKey] ?: 480 } }.collectAsStateWithLifecycle(480)
+    val recording by Tracker.running.collectAsStateWithLifecycle()
+    val ringing by Ringer.ringing.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    var edit by remember { mutableStateOf<Wake?>(null) }
+    var addingNight by rememberSaveable { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf(false) }
+    var exact by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val request =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) action?.invoke()
+            else
+                scope.launch {
+                    snack.showSnackbar("Allow notifications for tracking and alarm controls.")
+                }
+            action = null
+        }
+    fun withNotifications(block: () -> Unit) {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0
+        ) {
+            action = block
+            request.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else block()
+    }
+    fun save(w: Wake) {
+        if (w.enabled && !ctx.allowed()) {
+            exact = true
+            return
+        }
+        val persist: () -> Unit = {
+            scope.launch {
+                try {
+                    ctx.change(w)
+                    edit = null
+                } catch (_: SecurityException) {
+                    exact = true
+                }
+            }
+            Unit
+        }
+        if (w.enabled) withNotifications(persist) else persist()
+    }
+    val tabs =
+        listOf(
+            "Tonight" to Icons.Rounded.Bedtime,
+            "Alarms" to Icons.Rounded.Alarm,
+            "Diary" to Icons.Rounded.AutoGraph,
+        )
+    val stamp = tick()
+    val active = nights.firstOrNull { it.end == 0L }
+    val history = nights.filter { it.end != 0L }
+    val next = wakes.filter { it.enabled }.minByOrNull { it.next(stamp) }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            NavigationBar(containerColor = panel) {
+                tabs.forEachIndexed { index, pair ->
+                    NavigationBarItem(
+                        selected = page == index,
+                        onClick = { page = index },
+                        icon = { Icon(pair.second, null) },
+                        label = { Text(pair.first) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(20.dp, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            day(stamp).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),
+                            color = dim,
+                        )
+                        Text(tabs[page].first, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = { target = true }) {
+                        Icon(Icons.Rounded.TrackChanges, "Sleep goal", tint = lilac)
+                    }
+                }
+            }
+            if (ringing != null)
+                item {
+                    Button({ ctx.startActivity(Intent(ctx, RingingActivity::class.java)) }) {
+                        Text("Open ringing alarm")
+                    }
+                }
+            when (page) {
+                0 -> {
+                    item {
+                        Sky(active, stamp, goal, recording) {
+                            withNotifications {
+                                ctx.startForegroundService(
+                                    Intent(ctx, Tracker::class.java).apply {
+                                        if (active != null) this.action = Tracker.STOP
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        CardBox {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable {
+                                        if (next == null) edit = newWake() else edit = next
+                                    }
+                                    .padding(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Alarm, null, tint = mint)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Next alarm", color = dim)
+                                    Text(
+                                        next?.let {
+                                            val time = it.next(stamp)
+                                            "${clock(time).format(timeFormat)}  ·  ${day(time).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())}"
+                                        } ?: "Set an alarm",
+                                        fontSize = 21.sp,
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, "Edit next alarm")
+                            }
+                        }
+                    }
+                    item { Week(history, goal, stamp) }
+                }
+                1 -> {
+                    item {
+                        Button({ edit = newWake() }, Modifier.fillMaxWidth().height(54.dp)) {
+                            Icon(Icons.Rounded.Add, null)
+                            Text(" Add alarm")
+                        }
+                    }
+                    if (wakes.isEmpty())
+                        item {
+                            Text(
+                                "No alarms yet. Choose a wake-up time for one morning or repeat it on selected days.",
+                                color = dim,
+                            )
+                        }
+                    items(wakes, key = { it.id }) { wake ->
+                        CardBox {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f).clickable { edit = wake }) {
+                                    Text(wake.label, color = lilac)
+                                    Text(wake.time.format(timeFormat), fontSize = 38.sp)
+                                    Text(repeatText(wake), color = dim)
+                                    if (wake.smart) Text("20 min movement window", color = mint)
+                                    if (wake.snooze > stamp)
+                                        Text(
+                                            "Snoozed until ${clock(wake.snooze).format(timeFormat)}",
+                                            color = mint,
+                                        )
+                                }
+                                Switch(
+                                    wake.enabled,
+                                    { save(wake.copy(enabled = it, snooze = 0, skipUntil = 0)) },
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    item { Week(history, goal, stamp) }
+                    item {
+                        OutlinedButton({ addingNight = true }, Modifier.fillMaxWidth()) {
+                            Text("Log sleep manually")
+                        }
+                    }
+                    if (history.isEmpty())
+                        item {
+                            Text(
+                                "Your first night will appear here after you finish tracking.",
+                                color = dim,
+                            )
+                        }
+                    items(history, key = { it.start }) { entry -> DiaryEntry(entry, store) }
+                }
+            }
+        }
+    }
+    edit?.let { current ->
+        AlarmEditor(current, wakes.any { it.id == current.id }, { edit = null }, ::save) {
+            scope.launch {
+                ctx.change(current, true)
+                edit = null
+            }
+        }
+    }
+    if (exact)
+        AlertDialog(
+            onDismissRequest = { exact = false },
+            title = { Text("Allow alarms") },
+            text = { Text("Enable Alarms & reminders for Sleep, then save the alarm again.") },
+            confirmButton = {
+                TextButton({
+                    exact = false
+                    ctx.startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:${ctx.packageName}"),
+                        )
+                    )
+                }) {
+                    Text("Open settings")
+                }
+            },
+        )
+    if (addingNight)
+        ManualNight(nights, goal, { addingNight = false }) { entry ->
+            scope.launch {
+                store.save(entry)
+                addingNight = false
+            }
+        }
+    if (target) {
+        var m by remember { mutableIntStateOf(goal) }
+        AlertDialog(
+            onDismissRequest = { target = false },
+            title = { Text("Sleep goal") },
+            text = {
+                Column {
+                    Text(duration(m.toLong()), fontSize = 28.sp)
+                    Slider(
+                        m.toFloat(),
+                        { m = (it / 15).roundToInt() * 15 },
+                        valueRange = 240f..720f,
+                        steps = 31,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    scope.launch {
+                        ctx.settings.edit { it[goalKey] = m }
+                        target = false
+                    }
+                }) {
+                    Text("Save")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CardBox(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(panel, RoundedCornerShape(24.dp)).padding(20.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, click: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(30.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xff292954), Color(0xff494983))))
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            for (i in 1..47) drawCircle(
+                Color.White.copy(alpha = .22f + (i % 4) * .1f),
+                (i % 3 + 1) * .56.dp.toPx(),
+                Offset(w * ((i * 71) % 101) / 101, h * ((i * 41) % 89) / 100),
+            )
+            val center = Offset(.79f * w, .23f * h)
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0x44ffe6ae), Color.Transparent),
+                    center,
+                    w * .24f,
+                ),
+                w * .24f,
+                center,
+            )
+            val r = min(w * .105f, h * .15f)
+            val moon = Path().apply { addOval(Rect(center, r)) }
+            val shade =
+                Path().apply { addOval(Rect(center + Offset(r * .48f, -r * .31f), r * .89f)) }
+            drawPath(Path.combine(PathOperation.Difference, moon, shade), Color(0xffffdfad))
+            for (i in 0..2) {
+                val ridge =
+                    Path().apply {
+                        moveTo(0f, h)
+                        lineTo(0f, h * (.58f + i * .1f))
+                        cubicTo(
+                            w * .32f,
+                            h * (.24f + i * .21f),
+                            w * .59f,
+                            h * (.9f - i * .07f),
+                            w,
+                            h * (.43f + i * .12f),
+                        )
+                        lineTo(w, h)
+                        close()
+                    }
+                drawPath(ridge, listOf(Color(0xff424477), Color(0xff34365f), Color(0xff252944))[i])
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+            Text(
+                if (active == null) "Local time"
+                else if (recording) "Tracking sleep" else "Tracking interrupted",
+                color = Color(0xffe0dcff),
+            )
+            Text(
+                active?.let { duration(it.minutes(stamp)) } ?: clock(stamp).format(timeFormat),
+                fontSize = 46.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text("Goal  ·  ${duration(goal.toLong())}", color = Color(0xffe0dcff))
+            Spacer(Modifier.height(72.dp))
+            Button(click, Modifier.fillMaxWidth().height(54.dp)) {
+                Icon(if (active == null) Icons.Rounded.Bedtime else Icons.Rounded.Stop, null)
+                Text(if (active == null) "  Start sleep" else "  Finish sleep", fontSize = 17.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Place your phone on the mattress to record movement.",
+                color = dim,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Week(history: List<Night>, goal: Int, stamp: Long) {
+    val today = day(stamp)
+    val days = (6L downTo 0).map { today.minusDays(it) }
+    val totals = days.map { date -> history.filter { day(it.end) == date }.sumOf { it.minutes() } }
+    val logged = totals.filter { it > 0 }
+    val max = maxOf(totals.max(), goal.toLong())
+    CardBox {
+        Text("Last 7 days", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(
+            if (logged.isEmpty()) "No completed nights yet"
+            else "Average  ·  ${duration(logged.sum()/logged.size)}",
+            color = dim,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            days.forEachIndexed { i, date ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.width(20.dp)
+                            .height(76.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xff303451)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .fillMaxHeight(totals[i].toFloat() / max)
+                                .background(if (totals[i] >= goal) mint else lilac, CircleShape)
+                        )
+                    }
+                    Text(
+                        date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                        color = if (date == today) mint else dim,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiaryEntry(entry: Night, store: Store) {
+    val scope = rememberCoroutineScope()
+    var note by rememberSaveable(entry.start) { mutableStateOf(entry.note) }
+    var deleting by remember { mutableStateOf(false) }
+    CardBox {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    day(entry.end).format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                    color = lilac,
+                )
+                Text(duration(entry.minutes()), fontSize = 26.sp)
+                Text(
+                    "${clock(entry.start).format(timeFormat)} – ${clock(entry.end).format(timeFormat)}",
+                    color = dim,
+                )
+            }
+            IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete night") }
+        }
+        if (entry.movement.isEmpty()) Text("Logged manually", color = dim)
+        else {
+            Text("Phone movement", Modifier.padding(top = 12.dp), fontSize = 13.sp, color = dim)
+            Canvas(Modifier.fillMaxWidth().height(54.dp).padding(vertical = 6.dp)) {
+                val values = entry.movement
+                val count = minOf(90, values.length)
+                repeat(count) { i ->
+                    val peak =
+                        values
+                            .substring(i * values.length / count, (i + 1) * values.length / count)
+                            .max() - 'A'
+                    val x = size.width * (i + .5f) / count
+                    drawLine(
+                        mint,
+                        Offset(x, size.height),
+                        Offset(x, size.height * (25 - peak) / 26),
+                        minOf(6.dp.toPx(), size.width / count * .7f),
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            note,
+            { note = it },
+            Modifier.fillMaxWidth(),
+            label = { Text("How did you sleep?") },
+            maxLines = 4,
+            trailingIcon = {
+                if (note != entry.note)
+                    IconButton({ scope.launch { store.note(entry.start, note) } }) {
+                        Icon(Icons.Rounded.Check, "Save note")
+                    }
+            },
+        )
+    }
+    if (deleting)
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete this night?") },
+            text = { Text("The recording and note will be removed from this phone.") },
+            confirmButton = {
+                TextButton({ scope.launch { store.remove(entry.start) } }) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
+        )
+}
+
+private fun newWake() = Wake(kotlin.random.Random.nextInt(1, Int.MAX_VALUE), 420)
+
+private fun repeatText(w: Wake) =
+    when (w.days) {
+        0 -> "Once"
+        127 -> "Every day"
+        31 -> "Weekdays"
+        else ->
+            (0..6)
+                .filter { w.includes(it) }
+                .joinToString(" · ") {
+                    DayOfWeek.of(it + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                }
+    }
+
+@Composable
+private fun AlarmEditor(
+    initial: Wake,
+    exists: Boolean,
+    close: () -> Unit,
+    save: (Wake) -> Unit,
+    remove: () -> Unit,
+) {
+    var w by remember { mutableStateOf(initial) }
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (exists) "Edit alarm" else "New alarm") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton({
+                    TimePickerDialog(
+                            ctx,
+                            { _, h, m -> w = w.copy(minute = h * 60 + m) },
+                            w.time.hour,
+                            w.time.minute,
+                            true,
+                        )
+                        .show()
+                }) {
+                    Text(w.time.format(timeFormat), fontSize = 42.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Icon(Icons.Rounded.Edit, "Change time")
+                }
+                OutlinedTextField(
+                    w.label,
+                    { w = w.copy(label = it) },
+                    label = { Text("Label") },
+                    singleLine = true,
+                )
+                Text(repeatText(w), color = mint)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(7) { i ->
+                        val selected = w.includes(i)
+                        Box(
+                            Modifier.weight(1f)
+                                .aspectRatio(1f)
+                                .clip(CircleShape)
+                                .background(if (selected) lilac else Color(0xff34394f))
+                                .clickable { w = w.copy(days = w.days xor (1 shl i)) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                DayOfWeek.of(i + 1)
+                                    .getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                                color = if (selected) night else Color.White,
+                            )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Wake on movement", Modifier.weight(1f))
+                    Switch(w.smart, { w = w.copy(smart = it) })
+                }
+                Text(
+                    "While tracking, movement can trigger this alarm up to 20 minutes early.",
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                )
+                if (exists)
+                    TextButton(remove) {
+                        Text("Delete alarm", color = MaterialTheme.colorScheme.error)
+                    }
+            }
+        },
+        confirmButton = {
+            Button({
+                save(
+                    w.copy(
+                        enabled = true,
+                        snooze = 0,
+                        skipUntil = 0,
+                        label = w.label.trim().ifBlank { "Wake up" },
+                    )
+                )
+            }) {
+                Text("Save alarm")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
+
+class RingingActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContent {
+            val label by Ringer.ringing.collectAsStateWithLifecycle()
+            LaunchedEffect(label) { if (label == null) finish() }
+            MaterialTheme(colorScheme = sleepColors) {
+                Column(
+                    Modifier.fillMaxSize().background(night).safeDrawingPadding().padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.WbSunny,
+                        null,
+                        tint = Color(0xffffdfad),
+                        modifier = Modifier.size(72.dp),
+                    )
+                    Text(clock(tick()).format(timeFormat), color = Color.White, fontSize = 64.sp)
+                    Text(label.orEmpty(), color = lilac, fontSize = 24.sp)
+                    Spacer(Modifier.height(56.dp))
+                    listOf(Ringer.SNOOZE, Ringer.DISMISS).forEach { name ->
+                        Button(
+                            {
+                                startService(
+                                    Intent(this@RingingActivity, Ringer::class.java).setAction(name)
+                                )
+                            },
+                            Modifier.fillMaxWidth().height(60.dp),
+                        ) {
+                            Text(name)
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualNight(nights: List<Night>, goal: Int, close: () -> Unit, save: (Night) -> Unit) {
+    val ctx = LocalContext.current
+    var end by rememberSaveable { mutableLongStateOf(now() / 60000 * 60000) }
+    var start by rememberSaveable { mutableLongStateOf(end - goal * 60000L) }
+    val error =
+        when {
+            start >= end -> "Choose a wake time after bedtime."
+            end > now() -> "Wake time must be in the past."
+            nights.any { it.start < end && (it.end == 0L || it.end > start) } ->
+                "This overlaps an existing recording."
+            else -> null
+        }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Log sleep") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOf("Bedtime" to start, "Wake time" to end).forEach { (label, value) ->
+                    val date = day(value)
+                    val time = clock(value)
+                    fun update(d: LocalDate, t: LocalTime) {
+                        val stamp =
+                            d.atTime(t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        if (label == "Bedtime") start = stamp else end = stamp
+                    }
+                    Text(label, color = dim)
+                    Row {
+                        TextButton({
+                            DatePickerDialog(
+                                    ctx,
+                                    { _, y, m, d -> update(LocalDate.of(y, m + 1, d), time) },
+                                    date.year,
+                                    date.monthValue - 1,
+                                    date.dayOfMonth,
+                                )
+                                .show()
+                        }) {
+                            Text(date.format(DateTimeFormatter.ofPattern("MMM d, yyyy")))
+                        }
+                        TextButton({
+                            TimePickerDialog(
+                                    ctx,
+                                    { _, h, m -> update(date, LocalTime.of(h, m)) },
+                                    time.hour,
+                                    time.minute,
+                                    true,
+                                )
+                                .show()
+                        }) {
+                            Text(time.format(timeFormat))
+                        }
+                    }
+                }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                else Text(duration((end - start) / 60000), color = mint)
+            }
+        },
+        confirmButton = {
+            Button({ save(Night(start, end)) }, enabled = error == null) { Text("Save night") }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+}
