@@ -89,3 +89,42 @@ internal fun PairsChallenge(sequence: String, solved: () -> Unit) {
         }
     }
 }
+
+internal const val orderedTiles = "12345678 "
+
+internal fun slide(board: String, cell: Int): String {
+    val gap = board.indexOf(' ')
+    if (cell !in board.indices || kotlin.math.abs(cell % 3 - gap % 3) + kotlin.math.abs(cell / 3 - gap / 3) != 1) return board
+    return board.toCharArray().apply { this[gap] = this[cell]; this[cell] = ' ' }.concatToString()
+}
+
+internal fun shuffledTiles(seed: Int): String {
+    val random = Random(seed)
+    var current = orderedTiles
+    var previous = ""
+    repeat(9) {
+        val options = current.indices.map { slide(current, it) }.filter { it != current && it != previous }
+        previous = current
+        current = options.random(random)
+    }
+    return current
+}
+
+@Composable
+internal fun TileChallenge(sequence: String, solved: () -> Unit) {
+    val seed = sequence.toIntOrNull() ?: return
+    var board by rememberSaveable(seed) { mutableStateOf(shuffledTiles(seed)) }
+    Text(if (board == orderedTiles) "Puzzle complete" else "Slide the tiles into order from 1 to 8")
+    for (row in 0..2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (cell in row * 3 until row * 3 + 3) {
+            if (board[cell] == ' ') Spacer(Modifier.weight(1f))
+            else OutlinedButton({
+                board = slide(board, cell)
+                if (board == orderedTiles) solved()
+            }, Modifier.weight(1f).height(56.dp), enabled = board != orderedTiles && slide(board, cell) != board) {
+                Text(board[cell].toString(), color = mint, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
+    if (board != orderedTiles) TextButton({ board = shuffledTiles(seed) }) { Text("Start over") }
+}

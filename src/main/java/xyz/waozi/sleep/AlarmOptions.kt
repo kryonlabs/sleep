@@ -31,6 +31,10 @@ private fun Choices(title: String, current: Int, options: List<Int>, label: (Int
 @Composable
 fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     val ctx = LocalContext.current
+    val walking = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) update(w.copy(puzzle = "Walk"))
+        else android.widget.Toast.makeText(ctx, "Allow physical activity to count steps.", android.widget.Toast.LENGTH_LONG).show()
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             @Suppress("DEPRECATION")
@@ -77,8 +81,12 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.challenge) {
         val kind = w.puzzle.substringBefore(':')
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary")) {
-                FilterChip(kind == mode, { if (kind != mode) update(w.copy(puzzle = mode)) }, { Text(mode) }, enabled = ctx.canScan(mode) && sensorKind(mode)?.let {
+            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary", "Walk", "Tiles")) {
+                FilterChip(kind == mode, {
+                    if (mode == "Walk" && android.os.Build.VERSION.SDK_INT >= 29 && !ctx.autoAllowed)
+                        walking.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    else if (kind != mode) update(w.copy(puzzle = mode))
+                }, { Text(mode) }, enabled = ctx.canScan(mode) && sensorKind(mode)?.let {
                     ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(it) != null
                 } != false)
             }
@@ -110,7 +118,8 @@ fun RingControls() {
     }
     if (w.challenge) {
         when (val kind = w.puzzle.substringBefore(':')) {
-            "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
+            "Tiles" -> TileChallenge(sequence) { answer = sequence }
+            "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
                 else Text("Completed", color = mint)
             "Dream diary" -> OutlinedTextField(answer, { if (it.length <= 4000) answer = it },
                 label = { Text("What do you remember?") }, maxLines = 4,

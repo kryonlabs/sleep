@@ -19,4 +19,15 @@ class CardChallengesTest {
             assertEquals(setOf(2), deck.groupingBy { it }.eachCount().values.toSet())
         }
     }
+
+    @Test fun tileScramblesAreSolvableWithoutWrappingRows() {
+        assertEquals("12 345678", slide("12 345678", 3))
+        var reachable = setOf(orderedTiles)
+        repeat(9) { reachable = reachable.flatMap { b -> b.indices.map { slide(b, it) } }.toSet() }
+        for (seed in 0..250) {
+            val board = shuffledTiles(seed)
+            assertNotEquals(orderedTiles, board)
+            assertTrue(board in reachable)
+        }
+    }
 }
