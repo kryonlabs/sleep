@@ -67,7 +67,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
-                pending.finish()
+                try { context.refreshWidget() } finally { pending.finish() }
             }
         }
     }
@@ -149,6 +149,7 @@ class Ringer : Service() {
                             val updated = app.store.alarm(id)?.snoozed(token, stamp) ?: return@withLock
                             schedule(updated)
                             app.store.save(updated)
+                            applicationContext.refreshWidget()
                         }
                     } catch (_: SecurityException) {
                         Toast.makeText(
@@ -277,6 +278,7 @@ class Tracker : Service(), SensorEventListener {
             scope.launch {
                 val night = session ?: app.store.active()
                 if (night != null) app.store.save(night.copy(end = now(), movement = append(night)))
+                applicationContext.refreshWidget()
                 stopSelf()
             }
             return START_NOT_STICKY
@@ -306,6 +308,7 @@ class Tracker : Service(), SensorEventListener {
                 session = night
                 if (audio) SleepAudio.start(applicationContext, night.start)
                 running.value = true
+                applicationContext.refreshWidget()
                 while (true) {
                     delay(60000)
                     lock?.acquire(300000L)

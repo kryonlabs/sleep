@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -60,10 +61,18 @@ private val sleepColors =
     )
 
 class MainActivity : ComponentActivity() {
+    private var incoming by mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incoming = intent
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme = sleepColors) { SleepHome() } }
+        if (savedInstanceState == null) incoming = intent
+        setContent { MaterialTheme(colorScheme = sleepColors) { SleepHome(incoming) { incoming = null } } }
     }
 }
 
@@ -80,7 +89,7 @@ private fun tick(): Long {
 }
 
 @Composable
-private fun SleepHome() {
+private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     val ctx = LocalContext.current
     val store = ctx.app.store
     val nights by remember { store.nights() }.collectAsStateWithLifecycle(emptyList())
@@ -93,7 +102,8 @@ private fun SleepHome() {
     val snack = remember { SnackbarHostState() }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
-    val edit = editingId?.let { id -> if (id == 0) Wake(0, 420) else wakes.find { it.id == id } }
+    var suggested by rememberSaveable { mutableStateOf<Wake?>(null) }
+    val edit = editingId?.let { id -> if (id == 0) suggested ?: Wake(0, 420) else wakes.find { it.id == id } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var addingNight by rememberSaveable { mutableStateOf(false) }
@@ -152,6 +162,24 @@ private fun SleepHome() {
     val history = nights.filter { it.end != 0L }
     val next = wakes.filter { it.enabled }.minByOrNull { it.next(stamp) }
     val scroll = rememberLazyListState()
+    LaunchedEffect(incoming) {
+        if (incoming != null) {
+            if (editingId == null && !addingNight && editingNight == null) {
+                when (incoming.action) {
+                    AlarmClock.ACTION_SHOW_ALARMS -> page = 1
+                    AlarmClock.ACTION_SET_ALARM -> {
+                        page = 1
+                        suggested = alarmDraftFrom(incoming)
+                        editingId = 0
+                    }
+                    Intent.ACTION_MAIN -> page = 0
+                }
+                scroll.scrollToItem(0)
+            }
+            handled()
+        }
+    }
+    LaunchedEffect(nights, wakes) { ctx.refreshWidget() }
     BackHandler(page != 0 || searching) {
         if (searching) { searching = false; query = "" } else page = 0
         scope.launch { scroll.scrollToItem(0) }
@@ -214,7 +242,7 @@ private fun SleepHome() {
                         CardBox {
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable { editingId = next?.id ?: 0 }
+                                    .clickable { suggested = null; editingId = next?.id ?: 0 }
                                     .padding(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -265,7 +293,7 @@ private fun SleepHome() {
                 }
                 1 -> {
                     item {
-                        Button({ editingId = 0 }, Modifier.fillMaxWidth().height(54.dp)) {
+                        Button({ suggested = null; editingId = 0 }, Modifier.fillMaxWidth().height(54.dp)) {
                             Icon(Icons.Rounded.Add, null)
                             Text(" Add alarm")
                         }

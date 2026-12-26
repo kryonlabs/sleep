@@ -1,14 +1,22 @@
 # Sleep
 
-A local Android sleep diary and alarm clock built with Kotlin, Jetpack Compose and Material 3. Room stores nights and alarms. DataStore stores the sleep goal. The app requests no network or microphone access.
+Sleep is a Kotlin Android alarm clock and sleep diary with Jetpack Compose, Material 3, Room and DataStore. It works locally without network access.
 
 ## Using Sleep
 
-- **Tonight** starts a timed recording. Place the phone on the mattress with the screen off. The foreground service samples the phone accelerometer and saves peak movement each minute. Finish in the app or from the notification. Continuous recording uses battery power.
-- **Alarms** supports one-time alarms, selected weekdays, labels and ten-minute snooze. During tracking, optional movement detection can ring up to 20 minutes early. Android schedules the selected wake time with AlarmManager. Allow notifications and exact alarms when prompted. Full-screen display depends on Android settings.
-- **Diary** shows elapsed recording time, phone movement, notes and 7-day or 30-day trends by wake date, including average bedtimes and wake times. Use **Log sleep manually** for a missed night. The goal button changes the target in 15-minute steps.
+- **Tonight** starts accelerometer tracking or a timed nap. The tracking notification lets you finish with the screen locked. Tracking records peak phone movement once per minute. The next alarm and your sleep goal determine the suggested bedtime.
+- **Alarms** supports one-time and weekly schedules, skipping the next occurrence, alarm tones, vibration, a gradual volume increase, an optional math puzzle, and configurable snooze limits and lengths. While tracking, the movement window permits an early wake-up. Android schedules the requested time with AlarmManager. Allow notifications and exact alarms when prompted. Full-screen display depends on Android settings.
+- **Diary** shows the movement timeline, notes, ratings, tags and search. Tap or drag on the chart to inspect a sample. Log a missed night manually or edit a manual entry. The short-term charts sum recordings by wake date. **Explore night patterns** uses the longest recording per wake date for 30, 90 or 365 days. It compares weekday and weekend midpoints, consecutive nights and tagged groups.
+- **Relax** mixes rain, surf and wind with a sleep timer and fade-out. The breathing exercise lasts one minute. A ringing alarm stops sound playback.
+- **Settings** manages your sleep goal, a daily bedtime reminder and diary transfers. Android may defer bedtime reminders. Add the Sleep widget from your launcher to see the next alarm and most recent recording. Android alarm requests open a draft for review.
 
-Recorded time includes any time spent awake. Movement is a phone sensor measurement. Sleep does not classify sleep stages, diagnose sleep conditions, record snoring or sync with watches or cloud accounts.
+## Privacy and transfers
+
+Microphone monitoring is off by default. Enabling it requires permission. While tracking it saves minute peaks and up to 120 clips of up to 15 seconds each in app-private storage. Clips can contain speech. Adjust the threshold before starting, or turn recording off during a session. Delete clips individually, clear a night's sounds or delete the entire night. Uninstalling removes local records.
+
+The diary backup contains timestamps, movement, ratings, tags and notes in plain text. Choose a private destination. Restore skips entries that overlap existing records. Alarm settings and sound recordings remain on the phone. Import **Sleep as Android CSV** reads the original current 24-hour export format, including time zones, comments and tags. It rounds ratings to whole stars and uses minute precision for wake times. It excludes audio, sensor traces and events. Imported times display in the phone's local time zone.
+
+Recorded time includes time awake. Phone motion and microphone levels do not establish sleep stages or diagnose sleep conditions. The app does not identify snoring, synchronize with watches or cloud accounts, or implement the full original app's integrations and challenges.
 
 ## Build and test
 

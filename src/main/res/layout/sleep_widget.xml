@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:padding="12dp" android:background="@drawable/widget_panel" android:gravity="center_vertical">
+    <ImageView android:layout_width="36dp" android:layout_height="36dp" android:src="@drawable/moon"
+        android:importantForAccessibility="no" android:layout_marginEnd="12dp"/>
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:id="@+id/widget_alarm" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#C2BCFF" android:textSize="18sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/widget_night" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#89DFD1" android:textSize="14sp"/>
+    </LinearLayout>
+</LinearLayout>

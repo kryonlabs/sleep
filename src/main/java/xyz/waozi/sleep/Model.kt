@@ -94,6 +94,8 @@ data class Wake(
 interface Store {
     @Query("SELECT * FROM Night ORDER BY start DESC") fun nights(): Flow<List<Night>>
 
+    @Query("SELECT * FROM Night ORDER BY start DESC LIMIT 1") suspend fun latest(): Night?
+
     @Query("SELECT * FROM Night WHERE end=0 LIMIT 1") suspend fun active(): Night?
 
     @Upsert suspend fun save(night: Night)
