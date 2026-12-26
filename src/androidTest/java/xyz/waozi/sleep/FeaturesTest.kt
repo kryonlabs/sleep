@@ -1,6 +1,7 @@
 package xyz.waozi.sleep
 
 import android.content.Intent
+import android.provider.AlarmClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.room.Room
@@ -55,6 +56,23 @@ class FeaturesTest {
             assertEquals(Night(100, 200, "AZ", "Original"), db.store().records().single())
             assertEquals(Wake(9, 420, 31, label = "Weekdays", smart = true), db.store().alarm(9))
         } finally { db.close(); ctx.deleteDatabase(name) }
+    }
+
+    @Test fun androidAlarmRequestsRemainDrafts() {
+        val ctx = ui.activity
+        val intent = Intent(ctx, MainActivity::class.java).setAction(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, 6).putExtra(AlarmClock.EXTRA_MINUTES, 15)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, "Flight").putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, arrayListOf(1, 2, 7))
+        val wake = alarmDraftFrom(intent)
+        assertEquals(375, wake.minute)
+        assertEquals(97, wake.days)
+        ctx.startActivity(intent)
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Flight").fetchSemanticsNodes().isNotEmpty() }
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Flight").assertExists()
+        ui.onNodeWithText("Cancel").performClick()
+        assertFalse(runBlocking { ctx.app.store.enabled().any { it.label == "Flight" } })
     }
 
     @Test fun challengeRejectsBypassAndAllowsCorrectAnswer() {
