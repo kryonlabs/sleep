@@ -40,6 +40,13 @@ fun HealthStages(entry: Night) {
     key(entry.stageKey) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        if (entry.importedStages.isNotEmpty()) {
+            val imported = remember(entry.importedStages) { decodeStages(entry.importedStages) }
+            StageChart(entry, imported, "Sleep as Android stages")
+            TextButton(onClick = {
+                scope.launch { context.app.store.clearImportedStages(entry.start, entry.end) }
+            }) { Text("Remove imported stages") }
+        }
         var spans by remember { mutableStateOf(emptyList<StageSpan>()) }
         var confirm by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
@@ -81,7 +88,7 @@ fun HealthStages(entry: Night) {
             if (permission in it) load() else message = denied
         }
         if (spans.isNotEmpty()) {
-            StageChart(entry, spans)
+            StageChart(entry, spans, "Saved Health Connect stages")
             TextButton(enabled = !busy, onClick = {
                 clearHealthStages(context, entry)
                 spans = emptyList()
@@ -108,11 +115,11 @@ fun HealthStages(entry: Night) {
 }
 
 @Composable
-private fun StageChart(entry: Night, spans: List<StageSpan>) {
+private fun StageChart(entry: Night, spans: List<StageSpan>, title: String) {
     val totals = remember(spans) { stageTotals(spans) }
     val length = entry.end - entry.start
     val colors = listOf(0xfff2a275, 0xffffcf87, 0xffffaebc, 0xffd9aaff, 0xff8cdbe4, 0xff8b9cff, 0xffaae6bf)
-    Text("Saved Health Connect stages", style = MaterialTheme.typography.titleMedium)
+    Text(title, style = MaterialTheme.typography.titleMedium)
     stageLabels.entries.forEachIndexed { index, (type, label) ->
         val total = totals[type] ?: return@forEachIndexed
         val color = Color(colors[index])

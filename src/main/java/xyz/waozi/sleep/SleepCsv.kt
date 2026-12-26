@@ -1,5 +1,6 @@
 package xyz.waozi.sleep
 
+import androidx.health.connect.client.records.SleepSessionRecord as Session
 import java.io.InputStream
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -12,11 +13,10 @@ private val date = DateTimeFormatter.ofPattern("dd. MM. uuuu H:mm", Locale.ROOT)
 private val tag = Regex("(?<!\\S)#[\\p{L}\\p{N}_-]+")
 
 // The Android export has a new header for every recording. Comments use doubled
-// quotes and escaped newlines. Columns after Comment contain unrelated sensor data.
-private fun columns(line: String): List<String> {
-    val fields = mutableListOf<String>()
+// quotes and escaped newlines. Event columns follow a variable number of samples.
+private fun columns(line: String): Sequence<String> = sequence {
     var i = 0
-    repeat(8) {
+    while (i <= line.length) {
         val text = StringBuilder()
         if (line.getOrNull(i) == '"') {
             i++
@@ -33,23 +33,61 @@ private fun columns(line: String): List<String> {
             while (i < line.length && line[i] != ',') text.append(line[i++])
         }
         require(i == line.length || line[i] == ',')
-        fields.add(text.toString())
+        yield(text.toString())
         i++
     }
-    return fields
+}
+
+private val stageEvents = mapOf(
+    "AWAKE" to Session.STAGE_TYPE_AWAKE,
+    "LIGHT" to Session.STAGE_TYPE_LIGHT,
+    "DEEP" to Session.STAGE_TYPE_DEEP,
+    "REM" to Session.STAGE_TYPE_REM,
+)
+
+private fun importedStages(night: Night, events: List<String>): String {
+    // A single marker is insufficient to infer the duration of a stage.
+    val boundaries = mutableMapOf<Int, MutableSet<Pair<Long, Boolean>>>()
+    for (event in events) {
+        val label = event.substringBefore('-')
+        val type = stageEvents[label.substringBefore('_')] ?: continue
+        val opening = when (label.substringAfter('_')) {
+            "START" -> true
+            "END" -> false
+            else -> continue
+        }
+        val time = event.substringAfter('-', "").substringBefore('-').toLongOrNull() ?: continue
+        if (time > 0) boundaries.getOrPut(type) { mutableSetOf() }.add(time to opening)
+    }
+    val spans = mutableListOf<StageSpan>()
+    for ((type, markers) in boundaries) {
+        var start: Long? = null
+        for ((time, opening) in markers.sortedWith(compareBy({ it.first }, { it.second }))) {
+            if (opening) start = time else {
+                start?.let { spans.add(StageSpan(it, time, type)) }
+                start = null
+            }
+        }
+    }
+    return encodeStages(stageTimeline(night, spans))
 }
 
 internal fun readSleepCsv(input: InputStream, stamp: Long = now()): List<Night> =
     input.bufferedReader().use { reader ->
         val rows = mutableListOf<Night>()
+        var eventIndices = emptySet<Int>()
         var expectingRecord = false
         reader.forEachLine { raw ->
             val line = raw.removePrefix("\uFEFF")
             if (line.isBlank()) return@forEachLine
             if (!expectingRecord && rows.isNotEmpty() && line.startsWith(",,,,,,,,")) return@forEachLine
-            val fields = columns(line)
+            val values = columns(line).iterator()
+            val fields = List(8) { values.next() }
             if (!expectingRecord) {
                 require(fields == listOf("Id", "Tz", "From", "To", "Sched", "Hours", "Rating", "Comment"))
+                eventIndices = values.asSequence().mapIndexedNotNull { index, name ->
+                    index.takeIf { name == "Event" }
+                }.toSet()
                 expectingRecord = true
             } else {
                 val zone = ZoneId.of(fields[1])
@@ -69,7 +107,10 @@ internal fun readSleepCsv(input: InputStream, stamp: Long = now()): List<Night> 
                 require(rating in 0.0..5.0)
                 val note = fields[7].replace(" \\n ", "\n")
                 val tags = tag.findAll(note).map { it.value.lowercase() }.distinct().joinToString(" ")
-                rows.add(Night(start, end, note = note, rating = rating.roundToInt(), tags = tags))
+                val night = Night(start, end, note = note, rating = rating.roundToInt(), tags = tags)
+                val events = values.asSequence().filterIndexed { index, _ -> index in eventIndices }.toList()
+                require(events.size == eventIndices.size)
+                rows.add(night.copy(importedStages = importedStages(night, events)))
                 expectingRecord = false
             }
         }

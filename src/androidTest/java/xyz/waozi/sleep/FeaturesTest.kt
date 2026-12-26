@@ -41,6 +41,22 @@ class FeaturesTest {
         } finally { db.close() }
     }
 
+    @Test fun importedStagesFollowOnlyNewNights() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ui.activity, SleepDb::class.java).build()
+        try {
+            val store = db.store()
+            val night = Night(1000, 2000, importedStages = "1000,1500,4")
+            assertEquals(1, store.importNights(listOf(night)))
+            assertEquals(0, store.importNights(listOf(night.copy(importedStages = ""))))
+            assertEquals(night, store.records().single())
+            store.clearImportedStages(1000, 2000)
+            assertEquals(night.copy(importedStages = ""), store.records().single())
+            store.save(night)
+            assertEquals(1, store.retime(1000, 800, 1800))
+            assertEquals("", store.records().single().importedStages)
+        } finally { db.close() }
+    }
+
     @Test fun upgradeExistingAlarmsAndDiary() = runBlocking {
         val ctx = ui.activity
         val name = "upgrade-test.db"

@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-- See heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
+- Review sleep stages imported from Sleep as Android CSV and ZIP files separately from Health Connect.
+
+- Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
 - Inspect individual heart rate readings and view a night’s Health Connect readings separately for each source app.
-- Browse by category and practice all 16 wake-up challenges in the alarm editor, including tapping 1 through 9 on a shuffled grid.
+- Browse by category and practice all 17 wake-up challenges in the alarm editor, including Odd one out and tapping 1 through 9 on a shuffled grid.
 - Keep the next sound level intact when monitoring resumes after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
 - Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.

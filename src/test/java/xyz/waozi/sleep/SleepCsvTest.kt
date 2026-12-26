@@ -1,5 +1,6 @@
 package xyz.waozi.sleep
 
+import androidx.health.connect.client.records.SleepSessionRecord as Session
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -42,5 +43,42 @@ class SleepCsvTest {
             "$header\n${row.replace("04. 01.", "05. 01.")}", "$header\n${row.dropLast(4)}")) {
             assertTrue(runCatching { parse(csv) }.isFailure)
         }
+    }
+
+    private fun withEvents(vararg events: String): String {
+        val labels = events.joinToString("") { ",\"Event\"" }
+        val values = events.joinToString("") { ",\"$it\"" }
+        return "$header,Snore,Noise,Cycles,DeepSleep,LenAdjust,Geo,\"22:16\"$labels\n" +
+            "$row,0,0,0,0,0,\"\",0.25$values\n"
+    }
+
+    @Test fun importsOnlyPairedStagesAndKeepsGaps() {
+        val csv = withEvents("DEEP_END-${start+90000}", "DEEP_START-${start-3000}",
+            "LIGHT_START-${start+60000}", "LIGHT_END-${start+120000}",
+            "REM_START-${start+180000}", "REM_START-${start+180000}", "REM_END-${start+240000}-1.0",
+            "AWAKE_START-${start+240000}", "AWAKE_END-${start+300000}",
+            "LIGHT_END-${start+400000}", "DEEP_START-${start+500000}", "SNORING-$start", "REM_START-bad")
+        val night = parse(csv).single()
+        assertEquals(listOf(
+            StageSpan(start, start+60000, Session.STAGE_TYPE_DEEP),
+            StageSpan(start+90000, start+120000, Session.STAGE_TYPE_LIGHT),
+            StageSpan(start+180000, start+240000, Session.STAGE_TYPE_REM),
+            StageSpan(start+240000, start+300000, Session.STAGE_TYPE_AWAKE),
+        ), decodeStages(night.importedStages))
+        assertEquals("#dream", night.tags)
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("sleep-export.csv"))
+            zip.write(csv.toByteArray())
+        }
+        assertEquals(night, readSleepExport(bytes.toByteArray().inputStream(), start + 86400000).single())
+    }
+
+    @Test fun resetsEventColumnsAndRejectsTruncatedRows() {
+        val csv = withEvents("REM_START-$start", "REM_END-${start+60000}")
+        val rows = parse(csv + "$header\n$row")
+        assertTrue(rows.first().importedStages.isNotEmpty())
+        assertEquals("", rows.last().importedStages)
+        assertTrue(runCatching { parse(csv.substringBeforeLast(',')) }.isFailure)
     }
 }
