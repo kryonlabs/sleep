@@ -58,4 +58,28 @@ class MoreChallengesTest {
         }
         ui.onNodeWithText("Repeat the melody · 3 of 3").assertExists()
     }
+
+    @Test fun matchingCardsAndFlagsRequireAllRounds() {
+        var game by mutableIntStateOf(0)
+        ui.runOnUiThread { ui.activity.setContent {
+            androidx.compose.foundation.layout.Column {
+                when (game) {
+                    0 -> PairsChallenge("77") { game++ }
+                    1 -> FlagsChallenge("77") { game++ }
+                    else -> androidx.compose.material3.Text("Solved both")
+                }
+            }
+        } }
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Find the pairs", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val deck = pairDeck(77)
+        for (symbol in deck.distinct()) {
+            for (i in deck.indices.filter { deck[it] == symbol }) ui.onNodeWithText((i + 1).toString()).performClick()
+        }
+        for ((flag, choices) in flagRounds(77)) {
+            ui.onNodeWithText(choices.first { it != flag.country }).performClick()
+            ui.onNodeWithText("Try again").assertExists()
+            ui.onNodeWithText(flag.country).performClick()
+        }
+        ui.onNodeWithText("Solved both").assertExists()
+    }
 }

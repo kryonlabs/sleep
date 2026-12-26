@@ -215,7 +215,7 @@ class Ringer : Service() {
         controls.value = wake
         problem.value = (12..69).random() to (11..29).random()
         sequence.value = when (wake.puzzle.substringBefore(':')) {
-            "Shake", "Light", "Maze" -> kotlin.random.Random.nextInt().toString()
+            "Shake", "Light", "Maze", "Flags", "Pairs" -> kotlin.random.Random.nextInt().toString()
             "Piano" -> List(5) { (0..6).random() }.joinToString("")
             "QR", "NFC" -> wake.puzzle.substringAfter(':', "")
             "Sheep" -> (0..8).shuffled().take(3).joinToString("")

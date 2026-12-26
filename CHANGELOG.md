@@ -6,7 +6,7 @@
 
 - Track overnight movement and timed naps, with optional local noise clips, playback and review of possible snores.
 - Sense bedside movement with optional calibrated sonar, and read and chart stages reported through Health Connect.
-- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing, sheep, shake, light, maze or piano challenges.
+- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing, sheep, shake, light, maze, flags, matching pairs or piano challenges.
 - Optionally check that you’re awake after dismissal and ring again if you miss the prompt.
 - Add automatic sleep estimates from Google Play services with your permission.
 - Pair a QR code or fixed-ID NFC tag for alarm dismissal and sync sleep times with Health Connect on request.
