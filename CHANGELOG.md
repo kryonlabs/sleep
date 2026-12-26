@@ -6,5 +6,5 @@
 - Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory or typing challenges.
 - Mix rain, surf and wind with a fade timer or follow a one-minute breathing guide.
 - Review the latest recording, edit manual entries, rate, tag and search nights, inspect movement and compare sleep patterns over a year.
-- Save and restore diary backups and import times, notes, ratings and tags from Sleep as Android CSV.
+- Save and restore diary backups and import times, notes, ratings and tags from Sleep as Android CSV or ZIP.
 - Set bedtime reminders, view the next alarm on a widget and review Android alarm requests.

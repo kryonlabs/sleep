@@ -76,3 +76,37 @@ internal fun readSleepCsv(input: InputStream, stamp: Long = now()): List<Night> 
         require(rows.isNotEmpty() && !expectingRecord)
         rows
     }
+
+// Read only the diary from a Sleep as Android archive. Never extract archive paths.
+internal fun readSleepExport(input: InputStream, stamp: Long = now()): List<Night> {
+    input.buffered().use { stream ->
+        stream.mark(4)
+        val zipped = stream.read() == 0x50 && stream.read() == 0x4b && stream.read() == 3 && stream.read() == 4
+        stream.reset()
+        if (!zipped) return readSleepCsv(stream, stamp)
+        java.util.zip.ZipInputStream(stream).use { zip ->
+            var remaining = 64 * 1024 * 1024
+            val block = ByteArray(8192)
+            while (true) {
+                val entry = zip.nextEntry ?: error("Missing sleep-export.csv")
+                if (entry.name == "sleep-export.csv") {
+                    val limited = object : java.io.FilterInputStream(zip) {
+                        override fun read(bytes: ByteArray, off: Int, len: Int): Int {
+                            val count = super.read(bytes, off, len)
+                            if (count > 0) remaining -= count
+                            require(remaining >= 0)
+                            return count
+                        }
+                    }
+                    return readSleepCsv(limited, stamp)
+                }
+                while (true) {
+                    val count = zip.read(block)
+                    if (count < 0) break
+                    remaining -= count
+                    require(remaining >= 0)
+                }
+            }
+        }
+    }
+}

@@ -105,13 +105,13 @@ fun DiaryFiles(history: List<Night>) {
                         "Saved ${history.size} entries"
                     } else {
                         val input = requireNotNull(ctx.contentResolver.openInputStream(uri))
-                        val rows = if (csv) readSleepCsv(input) else readDiary(input)
+                        val rows = if (csv) readSleepExport(input) else readDiary(input)
                         val count = ctx.app.store.importNights(rows)
                         "Restored $count entries · ${rows.size - count} overlaps skipped"
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else if (csv) "Check the dates, time zones and format of the Sleep as Android CSV." else "Cannot restore. Choose a valid Sleep diary backup." }
+            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else if (csv) "Check the dates, time zones and format of the Sleep as Android export." else "Cannot restore. Choose a valid Sleep diary backup." }
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, true) }
@@ -125,7 +125,7 @@ fun DiaryFiles(history: List<Night>) {
             TextButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
         }
         HorizontalDivider()
-        TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV") }
+        TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV or ZIP") }
         Text("Imports times, comments, tags and whole-star ratings. Sensor data, events and audio are excluded.", color = dim)
         if (result.isNotEmpty()) Text(result, color = mint)
     }

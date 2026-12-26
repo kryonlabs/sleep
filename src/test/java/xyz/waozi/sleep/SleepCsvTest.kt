@@ -20,6 +20,23 @@ class SleepCsvTest {
         assertEquals("", result.movement)
     }
 
+    @Test fun onlyReadsTheDiaryFromZip() {
+        fun archive(path: String): ByteArray {
+            val bytes = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("noise.json"))
+                zip.write("[]".toByteArray())
+                zip.putNextEntry(java.util.zip.ZipEntry(path))
+                zip.write("$header\n$row".toByteArray())
+            }
+            return bytes.toByteArray()
+        }
+        val expected = parse("$header\n$row")
+        assertEquals(expected, readSleepExport(archive("sleep-export.csv").inputStream(), start + 86400000))
+        assertEquals(expected, readSleepExport("$header\n$row".byteInputStream(), start + 86400000))
+        assertTrue(runCatching { readSleepExport(archive("nested/sleep-export.csv").inputStream()) }.isFailure)
+    }
+
     @Test fun rejectsMalformedRecordsBeforeWriting() {
         for (csv in listOf(header, "$header\n$row\n$header", "$header\n${row.replace("UTC", "Invalid")}",
             "$header\n${row.replace("04. 01.", "05. 01.")}", "$header\n${row.dropLast(4)}")) {
