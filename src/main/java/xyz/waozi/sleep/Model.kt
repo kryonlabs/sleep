@@ -57,6 +57,7 @@ data class Wake(
     @ColumnInfo(defaultValue = "'Math'") val puzzle: String = "Math",
     @ColumnInfo(defaultValue = "0") val checkMinutes: Int = 0,
     @ColumnInfo(defaultValue = "0") val checkAt: Long = 0,
+    @ColumnInfo(defaultValue = "0") val fixedAt: Long = 0,
 ) : java.io.Serializable {
     fun afterDismiss(occurrence: Long, stamp: Long): Wake? {
         if (checkMinutes <= 0 || occurrence <= 0 || skipUntil != occurrence || snooze != 0L || checkAt != 0L) return null
@@ -66,7 +67,7 @@ data class Wake(
     val canSnooze get() = snoozeLimit < 0 || snoozeCount < snoozeLimit
 
     val time
-        get() = LocalTime.of(minute / 60, minute % 60)
+        get() = if (fixedAt > 0) clock(fixedAt) else LocalTime.of(minute / 60, minute % 60)
 
     fun includes(day: Int) = days and (1 shl day) != 0
 
@@ -88,6 +89,7 @@ data class Wake(
 
     fun next(after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
         if (snooze > after) return snooze
+        if (fixedAt != 0L) return fixedAt
         val today = Instant.ofEpochMilli(maxOf(after, skipUntil)).atZone(zone).toLocalDate()
         for (i in 0L..7L) {
             val date = today.plusDays(i)
@@ -154,7 +156,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 5, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)])
+@Database(entities = [Night::class, Wake::class], version = 6, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

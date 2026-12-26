@@ -1,16 +1,22 @@
 # Sleep
 
-Sleep is a Kotlin Android alarm clock and sleep diary with Jetpack Compose, Material 3, Room and DataStore. It works locally without network access.
+Sleep is a Kotlin Android alarm clock and sleep diary with Jetpack Compose, Material 3, Room and DataStore. The alarm clock, diary and manual tracking work offline. Network features require explicit configuration.
 
 ## Using Sleep
 
 - **Tonight** starts accelerometer tracking or a timed nap. The tracking notification lets you finish with the screen locked. Tracking records peak movement once per minute. With sonar enabled, place the phone on a nearby stable table. Sonar uses the built-in microphone and speaker and a low-volume 21 kHz tone. Stop if you can hear the tone. Calibration must pass before recording starts. Sonar saves movement levels only and cannot run together with noise recording. The next alarm and your sleep goal determine the suggested bedtime. For six hours after a recording, Morning review lets you rate it, add tags and open its diary entry.
-- **Alarms** supports one-time and weekly schedules, skipping the next occurrence, alarm tones, vibration, a gradual volume increase, math, memory, typing, sheep, piano, maze, shake, light, QR and NFC challenges, and configurable snooze limits and lengths. With **Check after dismissal** enabled, Sleep asks if you’re awake after 2, 5, 10 or 15 minutes. Tap **I’m awake** in the notification or Alarms within one minute. A missed check rings once more with the same challenge and no snooze. Editing or deleting the alarm cancels a pending check. While tracking, the movement window permits an early wake-up. Android schedules the requested time with AlarmManager. Allow notifications and exact alarms when prompted. Full-screen display depends on Android settings.
+- **Alarms** supports one-time, dated and weekly schedules, skipping the next occurrence, alarm tones, vibration, a gradual volume increase, math, memory, typing, sheep, piano, maze, shake, light, QR and NFC challenges, and configurable snooze limits and lengths. With **Check after dismissal** enabled, Sleep asks if you’re awake after 2, 5, 10 or 15 minutes. Tap **I’m awake** in the notification or Alarms within one minute. A missed check rings once more with the same challenge and no snooze. Editing or deleting the alarm cancels a pending check. While tracking, the movement window permits an early wake-up. Android schedules the requested time with AlarmManager. Allow notifications and exact alarms when prompted. Full-screen display depends on Android settings.
 - **Diary** shows the movement timeline, notes, ratings, tags and search. Tap or drag on the chart to inspect a sample. Log a missed night manually or edit a manual entry. The short-term charts sum recordings by wake date. **Explore night patterns** uses the longest recording per wake date for 30, 90 or 365 days. It compares weekday and weekend midpoints, consecutive nights and tagged groups.
 - **Relax** mixes rain, surf and wind with a sleep timer and fade-out. The breathing exercise lasts one minute. A ringing alarm stops sound playback.
 - **Settings** manages your sleep goal, a daily bedtime reminder and diary transfers. Android may defer bedtime reminders. Add the Sleep widget from your launcher to see the next alarm and most recent recording. Android alarm requests open a draft for review.
 
 ## Privacy and transfers
+
+**Wake before a calendar event** reads the next 14 days of timed events from visible Android calendars after you grant read access. Choose a lead time and review the draft. A dated alarm is tied to the selected instant, including when you travel. Changes to the calendar after saving do not change the alarm.
+
+**Daily diary backups** creates a new unencrypted snapshot in a folder you select through Android Files. The folder can be provided by a cloud service that supports Android folder access. Sleep reads each copy back to check it. Android determines the exact timing. Turning off backups releases folder access and leaves previous snapshots intact. Restore skips overlaps.
+
+**Automation** shares only selected event names and timestamps, which can reveal a sleep routine. Both destinations start disabled. An HTTPS webhook receives a JSON POST with `event` and `timestamp` in milliseconds. A targeted Android broadcast sends `xyz.waozi.sleep.EVENT` with the same extras to the specified package. Delivery is best effort. No labels, recordings or notes are sent.
 
 Pair a QR code or fixed-ID NFC tag before saving a scan challenge. Keep it available to dismiss the alarm. Sleep stores the fingerprint locally and discards camera frames. Sensor challenges require the corresponding hardware.
 

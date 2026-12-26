@@ -39,6 +39,8 @@ class Bedtime : BroadcastReceiver() {
             .setContentTitle("Time to wind down").setContentText("Open Sleep to start tracking or play sleep sounds.")
             .setContentIntent(PendingIntent.getActivity(context, 8, Intent(context, MainActivity::class.java), FLAGS))
             .setAutoCancel(true).build())
+        val pending = goAsync()
+        Automation.emit(context, AutomationEvent.TIME_TO_BED_ALARM_ALERT).invokeOnCompletion { pending.finish() }
     }
 }
 

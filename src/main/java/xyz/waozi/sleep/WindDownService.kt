@@ -31,6 +31,11 @@ class WindDownService : Service() {
             return START_NOT_STICKY
         }
         if (until.value != 0L) return START_NOT_STICKY
+        if (Sonar.running) {
+            problem.value = "Finish sonar tracking before playing sleep sounds."
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val prefs = getSharedPreferences("windDown", MODE_PRIVATE)
         val minutes = prefs.getInt("minutes", 30)
         val fade = prefs.getInt("fade", 30)
@@ -80,9 +85,15 @@ class WindDownService : Service() {
             val synth = NatureSynth()
             val block = ShortArray(512)
             track.play()
+            Automation.emit(this@WindDownService, AutomationEvent.LULLABY_START)
+            var fading = false
             while (isActive) {
                 val left = end - elapsedRealtime()
                 if (left <= 0) break
+                if (!fading && left <= fade * 1000L) {
+                    fading = true
+                    Automation.emit(this@WindDownService, AutomationEvent.LULLABY_VOLUME_DOWN)
+                }
                 synth.render(block, mix.value, fadeGain(left, fade))
                 var offset = 0
                 while (offset < block.size && isActive) {
@@ -100,6 +111,7 @@ class WindDownService : Service() {
     override fun onDestroy() {
         scope.cancel()
         manager.abandonAudioFocusRequest(focus)
+        if (until.value != 0L) Automation.emit(this, AutomationEvent.LULLABY_STOP)
         until.value = 0L
         super.onDestroy()
     }

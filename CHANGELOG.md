@@ -11,4 +11,7 @@
 - Mix rain, surf and wind with a fade timer or follow a one-minute breathing guide.
 - Review the latest recording, edit manual entries, rate, tag and search nights, inspect movement and compare sleep patterns over a year.
 - Save and restore diary backups and import times, notes, ratings and tags from Sleep as Android CSV or ZIP.
+- Schedule dated alarms or choose how early to wake for a calendar event.
+- Save daily snapshots in a chosen Android folder and restore missing entries.
+- Share selected sleep and alarm events through an HTTPS webhook or targeted Android broadcast.
 - Set bedtime reminders, view the next alarm on a widget and review Android alarm requests.

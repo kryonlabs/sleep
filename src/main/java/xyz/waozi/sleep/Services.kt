@@ -48,10 +48,19 @@ private fun Context.schedule(w: Wake, after: Long = now()) {
 
 suspend fun Context.change(w: Wake, delete: Boolean = false) =
     alarmLock.withLock {
+        val old = app.store.alarm(w.id)
         val next = w.copy(enabled = !delete && w.enabled, checkAt = 0)
         schedule(next)
         if (delete) app.store.remove(w) else app.store.save(next)
         clearCheck(w.id)
+        if (old != null) {
+            if (old.snooze > 0 && (delete || next.snooze == 0L))
+                Automation.emit(this, AutomationEvent.ALARM_SNOOZE_CANCELED)
+            if (next.enabled && next.skipUntil > now() && next.skipUntil != old.skipUntil)
+                Automation.emit(this, AutomationEvent.ALARM_SKIP_NEXT)
+            else if (next.enabled && next.next(now()) != old.next(now()))
+                Automation.emit(this, AutomationEvent.ALARM_RESCHEDULED)
+        }
     }
 
 class AlarmReceiver : BroadcastReceiver() {
@@ -71,7 +80,13 @@ class AlarmReceiver : BroadcastReceiver() {
                         val due = intent.getLongExtra("due", 0)
                         if (wake.accepts(due, now())) context.ring(wake, due)
                     } else if (context.allowed()) {
-                        context.app.store.enabled().forEach { context.schedule(it) }
+                        context.app.store.enabled().forEach {
+                            if (it.fixedAt in 1..now() && it.snooze == 0L) {
+                                val expired = it.copy(enabled = false)
+                                context.schedule(expired)
+                                context.app.store.save(expired)
+                            } else context.schedule(it)
+                        }
                         context.app.store.pendingChecks().forEach { context.updateCheck(it) }
                     }
                 }
@@ -156,6 +171,7 @@ class Ringer : Service() {
             val token = occurrence
             val stamp = now()
             current = -1
+            if (intent.action == DISMISS) Automation.emit(this, AutomationEvent.ALARM_ALERT_DISMISS)
             if (intent.action == DISMISS && wake.checkMinutes > 0 && token != 0L) {
                 app.scope.launch {
                     alarmLock.withLock {
@@ -176,6 +192,7 @@ class Ringer : Service() {
                             val updated = app.store.alarm(id)?.snoozed(token, stamp) ?: return@withLock
                             schedule(updated)
                             app.store.save(updated)
+                            Automation.emit(this@Ringer, AutomationEvent.ALARM_SNOOZE_CLICKED)
                             applicationContext.refreshWidget()
                         }
                     } catch (_: SecurityException) {
@@ -224,6 +241,7 @@ class Ringer : Service() {
                 .build(),
         )
         ringing.value = label
+        Automation.emit(this, AutomationEvent.ALARM_ALERT_START)
         fade?.cancel()
         vibrator.cancel()
         if (wake.vibrate) vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 650, 800), 0))
@@ -355,7 +373,10 @@ class Tracker : Service(), SensorEventListener {
         scope.launch {
             ticker?.join()
             val night = session ?: app.store.active()
-            if (night != null) app.store.save(night.copy(end = now(), movement = append(night)))
+            if (night != null) {
+                app.store.save(night.copy(end = now(), movement = append(night)))
+                Automation.emit(this@Tracker, AutomationEvent.SLEEP_TRACKING_STOPPED)
+            }
             applicationContext.refreshWidget()
             stopSelf()
         }
@@ -376,6 +397,7 @@ class Tracker : Service(), SensorEventListener {
                 session = night
                 if (audio) SleepAudio.start(applicationContext, night.start)
                 running.value = true
+                Automation.emit(this@Tracker, AutomationEvent.SLEEP_TRACKING_STARTED)
                 applicationContext.refreshWidget()
                 while (true) {
                     delay(60000)
@@ -477,4 +499,5 @@ private suspend fun Context.updateCheck(w: Wake, confirmed: Boolean = false) {
         .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "I’m awake", reply).build())
         .build()
     manager.notify("awake", w.id, notice)
+    Automation.emit(this, AutomationEvent.ALARM_WAKE_UP_CHECK)
 }

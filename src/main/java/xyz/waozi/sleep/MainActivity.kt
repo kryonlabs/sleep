@@ -133,6 +133,10 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
         } else block()
     }
     fun save(w: Wake) {
+        if (w.enabled && w.fixedAt in 1..now()) {
+            scope.launch { snack.showSnackbar("Choose a future alarm time.") }
+            return
+        }
         if (w.enabled && !ctx.allowed()) {
             exact = true
             return
@@ -315,6 +319,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             Text(" Add alarm")
                         }
                     }
+                    item { CalendarAlarms { suggested = it; editingId = 0 } }
                     if (wakes.isEmpty())
                         item {
                             Text(
@@ -351,7 +356,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 }
                                 Switch(
                                     wake.enabled,
-                                    { save(wake.copy(enabled = it, snooze = 0, skipUntil = 0)) },
+                                    { if (it && wake.fixedAt in 1..now()) editingId = wake.id
+                                      else save(wake.copy(enabled = it, snooze = 0, skipUntil = 0)) },
                                     modifier =
                                         Modifier.semantics {
                                             contentDescription =
@@ -372,8 +378,10 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     } }
                     item { BedtimeOptions(::withNotifications) }
                     item { DiaryFiles(history) }
+                    item { CloudBackupSettings() }
                     item { HealthSettings() }
                     item { AutoSleepSettings() }
+                    item { AutomationSettings() }
                 }
                 2 -> {
                     if (searching) item {
@@ -667,7 +675,7 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
 
 private fun repeatText(w: Wake) =
     when (w.days) {
-        0 -> "Once"
+        0 -> if (w.fixedAt == 0L) "Once" else day(w.fixedAt).toString()
         127 -> "Every day"
         31 -> "Weekdays"
         else ->
@@ -699,7 +707,11 @@ private fun AlarmEditor(
                 TextButton({
                     TimePickerDialog(
                             ctx,
-                            { _, h, m -> w = w.copy(minute = h * 60 + m) },
+                            { _, h, m ->
+                                val at = if (w.fixedAt == 0L) 0L else day(w.fixedAt).atTime(h, m)
+                                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                w = w.copy(minute = h * 60 + m, fixedAt = at)
+                            },
                             w.time.hour,
                             w.time.minute,
                             true,
@@ -716,6 +728,7 @@ private fun AlarmEditor(
                     label = { Text("Label") },
                     singleLine = true,
                 )
+                AlarmDate(w) { w = it }
                 Text(repeatText(w), color = mint)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     repeat(7) { i ->
@@ -731,7 +744,7 @@ private fun AlarmEditor(
                                             .getDisplayName(TextStyle.FULL, Locale.getDefault())
                                     this.selected = selected
                                 }
-                                .clickable { w = w.copy(days = w.days xor (1 shl i)) },
+                                .clickable { w = w.copy(days = w.days xor (1 shl i), fixedAt = 0, minute = w.time.hour * 60 + w.time.minute) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -775,7 +788,7 @@ private fun AlarmEditor(
                         label = w.label.trim().ifBlank { "Wake up" },
                     )
                 )
-            }, enabled = !w.challenge || w.puzzle !in listOf("QR", "NFC")) {
+            }, enabled = (w.fixedAt == 0L || w.fixedAt > now()) && (!w.challenge || w.puzzle !in listOf("QR", "NFC"))) {
                 Text("Save alarm")
             }
         },
