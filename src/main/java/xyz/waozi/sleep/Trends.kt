@@ -68,6 +68,10 @@ fun SleepTrends(history: List<Night>, stamp: Long, goal: Int) {
         }
         Text("Daily average  ·  ${duration(logged.average().roundToLong())}")
         Text("${logged.size} of $days days recorded by wake date", color = dim, fontSize = 13.sp)
+        val balance = logged.sum() - logged.size * goal
+        Text("${duration(abs(balance))} ${if (balance < 0) "below" else "above"} goal on logged days", color = mint)
+        val rated = history.filter { it.end in 1..stamp && day(it.end) >= data.first && it.rating > 0 }
+        if (rated.isNotEmpty()) Text("Average rating · %.1f / 5".format(rated.map { it.rating }.average()))
         val scale = maxOf(1L, logged.max(), goal.toLong())
         val format = DateTimeFormatter.ofPattern("MMM d")
         Row(

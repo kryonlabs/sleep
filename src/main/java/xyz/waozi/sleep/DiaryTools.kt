@@ -1,0 +1,127 @@
+package xyz.waozi.sleep
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import java.io.InputStream
+import java.io.OutputStream
+import java.time.LocalDate
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+internal fun Night.matches(query: String) = query.trim().split(' ').all {
+    "$note $tags ${day(end)}".contains(it, ignoreCase = true)
+}
+
+internal fun Night.tagSet() = tags.split(' ').filter { it.isNotBlank() }.toSet()
+
+@Composable
+fun Review(entry: Night, store: Store) {
+    val scope = LocalContext.current.app.scope
+    var editing by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for (i in 1..5) {
+            IconButton({ scope.launch { store.review(entry.start, if (entry.rating == i) 0 else i, entry.tags) } }, Modifier.weight(1f)) {
+                Icon(if (entry.rating >= i) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    "Rate $i of 5", tint = if (entry.rating >= i) lilac else dim)
+            }
+        }
+        IconButton({ editing = true }) { Icon(Icons.Rounded.Sell, "Edit tags", tint = mint) }
+    }
+    if (entry.tags.isNotBlank()) Text(entry.tags, color = mint)
+    if (editing) {
+        var value by rememberSaveable { mutableStateOf(entry.tags) }
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text("Night tags") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value, { value = it }, label = { Text("Separate tags with spaces") })
+                listOf("#coffee", "#exercise", "#stress", "#alcohol", "#travel", "#nap", "#dream", "#sick").chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (tag in pair) {
+                            val tags = normalizeTags(value)
+                            FilterChip(tag in tags, { value = (if (tag in tags) tags - tag else tags + tag).joinToString(" ") }, { Text(tag) })
+                        }
+                    }
+                }
+            }
+        }, confirmButton = { TextButton({
+            scope.launch { store.review(entry.start, entry.rating, normalizeTags(value).joinToString(" ")) }
+            editing = false
+        }) { Text("Save tags") } }, dismissButton = { TextButton({ editing = false }) { Text("Cancel") } })
+    }
+}
+
+internal fun normalizeTags(text: String) = text.lowercase().split(Regex("[\\s,#]+"))
+    .filter { it.isNotEmpty() }.map { "#$it" }.toSet()
+
+internal fun writeDiary(output: OutputStream, entries: List<Night>) {
+    output.bufferedWriter().use { writer ->
+        writer.appendLine("Sleep diary 1")
+        for (n in entries.filter { it.end > it.start }) {
+            writer.appendLine(JSONObject().put("start", n.start).put("end", n.end).put("movement", n.movement)
+                .put("note", n.note).put("rating", n.rating).put("tags", n.tags).toString())
+        }
+    }
+}
+
+internal fun readDiary(input: InputStream): List<Night> = input.bufferedReader().use { reader ->
+    require(reader.readLine() == "Sleep diary 1")
+    val stamp = now()
+    var size = 0L
+    reader.lineSequence().map { line ->
+        size += line.length
+        require(size <= 16_000_000)
+        val item = JSONObject(line)
+        Night(item.getLong("start"), item.getLong("end"), item.getString("movement"),
+            item.getString("note"), item.getInt("rating"), item.getString("tags")).also { n ->
+            require(n.start > 0 && n.end in (n.start + 1)..stamp && n.rating in 0..5 && n.movement.all { it in 'A'..'Z' })
+        }
+    }.toList()
+}
+
+@Composable
+fun DiaryFiles(history: List<Night>) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var result by rememberSaveable { mutableStateOf("") }
+    fun transfer(uri: Uri?, exporting: Boolean) {
+        if (uri == null) return
+        scope.launch {
+            result = try {
+                withContext(Dispatchers.IO) {
+                    if (exporting) {
+                        writeDiary(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")), history)
+                        "Saved ${history.size} entries"
+                    } else {
+                        val rows = readDiary(requireNotNull(ctx.contentResolver.openInputStream(uri)))
+                        val count = ctx.app.store.importNights(rows)
+                        "Restored $count entries · ${rows.size - count} overlaps skipped"
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else "Cannot restore. Choose a valid Sleep diary backup." }
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, true) }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, false) }
+    CardBox {
+        Text("Diary backup", style = MaterialTheme.typography.titleMedium)
+        Text("Includes dates, movement, notes, ratings and tags. Audio stays on this phone. Restoring keeps existing nights.", color = dim)
+        Row {
+            TextButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.isNotEmpty()) { Text("Export diary") }
+            TextButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
+        }
+        if (result.isNotEmpty()) Text(result, color = mint)
+    }
+}

@@ -94,6 +94,8 @@ private fun SleepHome() {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
     val edit = editingId?.let { id -> if (id == 0) Wake(0, 420) else wakes.find { it.id == id } }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var addingNight by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(false) }
     var exact by remember { mutableStateOf(false) }
@@ -140,11 +142,18 @@ private fun SleepHome() {
             "Tonight" to Icons.Rounded.Bedtime,
             "Alarms" to Icons.Rounded.Alarm,
             "Diary" to Icons.Rounded.AutoGraph,
+            "Relax" to Icons.Rounded.Spa,
+            "Settings" to Icons.Rounded.Settings,
         )
     val stamp = tick()
     val active = nights.firstOrNull { it.end == 0L }
     val history = nights.filter { it.end != 0L }
     val next = wakes.filter { it.enabled }.minByOrNull { it.next(stamp) }
+    val scroll = rememberLazyListState()
+    BackHandler(page != 0 || searching) {
+        if (searching) { searching = false; query = "" } else page = 0
+        scope.launch { scroll.scrollToItem(0) }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
@@ -152,7 +161,7 @@ private fun SleepHome() {
                 tabs.forEachIndexed { index, pair ->
                     NavigationBarItem(
                         selected = page == index,
-                        onClick = { page = index },
+                        onClick = { page = index; scope.launch { scroll.scrollToItem(0) } },
                         icon = { Icon(pair.second, null) },
                         label = { Text(pair.first) },
                     )
@@ -162,6 +171,7 @@ private fun SleepHome() {
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
+            state = scroll,
             contentPadding = PaddingValues(20.dp, 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -173,6 +183,9 @@ private fun SleepHome() {
                             color = dim,
                         )
                         Text(tabs[page].first, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (page == 2) IconButton({ searching = !searching; query = "" }) {
+                        Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search diary")
                     }
                     IconButton(onClick = { target = true }) {
                         Icon(Icons.Rounded.TrackChanges, "Sleep goal", tint = lilac)
@@ -217,6 +230,27 @@ private fun SleepHome() {
                                 }
                                 Icon(Icons.Rounded.ChevronRight, "Edit next alarm")
                             }
+                        }
+                    }
+                    if (active == null) item {
+                        CardBox {
+                            Text("Nap timer", style = MaterialTheme.typography.titleMedium)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                for (minutes in listOf(15, 20, 30, 90)) TextButton({
+                                    if (!ctx.allowed()) exact = true else withNotifications {
+                                        scope.launch {
+                                            val due = now() + minutes * 60000L
+                                            val time = clock(due)
+                                            try {
+                                                ctx.change(Wake(kotlin.random.Random.nextInt(1, Int.MAX_VALUE),
+                                                    time.hour * 60 + time.minute, snooze = due, label = "$minutes min nap"))
+                                                ctx.startForegroundService(Intent(ctx, Tracker::class.java))
+                                            } catch (_: SecurityException) { exact = true }
+                                        }
+                                    }
+                                }) { Text("${minutes}m") }
+                            }
+                            Text("Starts tracking and sets a one-time alarm.", color = dim)
                         }
                     }
                     item { CardBox { AudioMonitoringSettings(active != null) } }
@@ -270,8 +304,24 @@ private fun SleepHome() {
                         }
                     }
                 }
-                else -> {
-                    item { SleepTrends(history, stamp, goal) }
+                3 -> item { CardBox { WindDown() } }
+                4 -> {
+                    item { CardBox {
+                        Text("Sleep goal", style = MaterialTheme.typography.titleMedium)
+                        TextButton({ target = true }) { Text(duration(goal.toLong())) }
+                        TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Notification settings") }
+                    } }
+                    item { DiaryFiles(history) }
+                }
+                2 -> {
+                    if (searching) item {
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Notes, tags or YYYY-MM-DD") }, singleLine = true)
+                    }
+                    val visible = if (query.isBlank()) history else history.filter { it.matches(query) }
+                    if (searching) item { Text("${visible.size} matching entries", color = mint) }
+                    item { SleepTrends(visible, stamp, goal) }
                     item {
                         OutlinedButton({ addingNight = true }, Modifier.fillMaxWidth()) {
                             Text("Log sleep manually")
@@ -284,7 +334,7 @@ private fun SleepHome() {
                                 color = dim,
                             )
                         }
-                    items(history, key = { it.start }) { entry -> DiaryEntry(entry, store) }
+                    items(visible, key = { it.start }) { entry -> DiaryEntry(entry, store) }
                 }
             }
         }
@@ -521,6 +571,7 @@ private fun DiaryEntry(entry: Night, store: Store) {
                 }
             }
         }
+        Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(
             note,

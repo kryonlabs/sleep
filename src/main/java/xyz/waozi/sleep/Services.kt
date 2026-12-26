@@ -166,6 +166,7 @@ class Ringer : Service() {
         current = intent.getIntExtra("id", -1)
         @Suppress("DEPRECATION")
         val wake = intent.getSerializableExtra("wake") as Wake
+        stopService(Intent(this, WindDownService::class.java))
         controls.value = wake
         problem.value = (12..69).random() to (11..29).random()
         val label = wake.label
