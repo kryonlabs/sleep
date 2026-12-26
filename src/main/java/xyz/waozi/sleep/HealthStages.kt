@@ -161,9 +161,7 @@ private fun StageChart(entry: Night, spans: List<StageSpan>, title: String) {
     }
     if (inspecting) {
         val label = stageLabels[current.type] ?: "Missing or conflicting"
-        val start = clock(current.start).format(timeFormat)
-        val end = clock(current.end).format(timeFormat)
-        val detail = "$label · $start – $end · ${stageDuration(current.end - current.start)}"
+        val detail = "$label · ${current.timeRange()} · ${stageDuration(current.end - current.start)}"
         Text(detail, color = lilac)
         if (intervals.size > 1) {
             Slider(selected.toFloat(), { index = it.roundToInt() },

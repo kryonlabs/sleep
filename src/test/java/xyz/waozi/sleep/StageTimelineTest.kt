@@ -38,4 +38,17 @@ class StageTimelineTest {
         assertTrue(stageTimeline(night, listOf(StageSpan(50, 100, deep), StageSpan(110, 90, rem), StageSpan(120, 150, -1))).isEmpty())
         assertTrue(decodeStages(encodeStages(emptyList())).isEmpty())
     }
+
+    @Test fun shortStagesShowDistinctEndpoints() {
+        val utc = java.time.ZoneOffset.UTC
+        assertEquals("00:01:05 – 00:01:35", StageSpan(65000, 95000, deep).timeRange(utc))
+        assertEquals("00:01:05.100 – 00:01:05.900", StageSpan(65100, 65900, deep).timeRange(utc))
+    }
+
+    @Test fun repeatedWallTimesIncludeOffsetsEvenWithinOneSideOfTheClockChange() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val first = java.time.Instant.parse("2025-11-02T05:15:00Z").toEpochMilli()
+        assertEquals("01:15 -04:00 – 01:15 -05:00", StageSpan(first, first + 3600000, deep).timeRange(zone))
+        assertEquals("01:15 -04:00 – 01:16 -04:00", StageSpan(first, first + 60000, deep).timeRange(zone))
+    }
 }

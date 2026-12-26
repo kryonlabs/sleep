@@ -1,6 +1,10 @@
 package xyz.waozi.sleep
 
 import androidx.health.connect.client.records.SleepSessionRecord as Session
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal val stageLabels = linkedMapOf(
     Session.STAGE_TYPE_OUT_OF_BED to "Out of bed",
@@ -63,4 +67,20 @@ internal fun encodeStages(spans: List<StageSpan>) = spans.joinToString(";") { "$
 internal fun decodeStages(text: String): List<StageSpan> = text.split(';').filter { it.isNotEmpty() }.map {
     val (start, end, type) = it.split(',')
     StageSpan(start.toLong(), end.toLong(), type.toInt())
+}
+
+internal fun StageSpan.timeRange(zone: ZoneId = ZoneId.systemDefault()): String {
+    val from = Instant.ofEpochMilli(start).atZone(zone)
+    val to = Instant.ofEpochMilli(end).atZone(zone)
+    val pattern = buildString {
+        if (from.toLocalDate() != to.toLocalDate()) append("MMM d, ")
+        append("HH:mm")
+        if (start % 60000 != 0L || end % 60000 != 0L) append(":ss")
+        if (end - start < 1000) append(".SSS")
+        if (from.offset != to.offset || listOf(from, to).any {
+                zone.rules.getValidOffsets(it.toLocalDateTime()).size > 1
+            }) append(" xxx")
+    }
+    val formatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
+    return "${from.format(formatter)} – ${to.format(formatter)}"
 }
