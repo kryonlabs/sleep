@@ -98,6 +98,28 @@ class FeaturesTest {
         }
     }
 
+    @Test fun sequenceChallengesRejectAnEmptyAnswer() {
+        val ctx = ui.activity
+        for (puzzle in listOf("Memory", "Typing")) {
+            val alarm = Wake(773, 420, label = puzzle, challenge = true, puzzle = puzzle,
+                snoozeLimit = 0, vibrate = false, fadeSeconds = 30)
+            try {
+                ctx.startForegroundService(Intent(ctx, Ringer::class.java).putExtra("wake", alarm)
+                    .putExtra("id", alarm.id).putExtra("occurrence", now()))
+                ui.waitUntil(12000) { Ringer.ringing.value == puzzle }
+                val close = Intent(ctx, Ringer::class.java).setAction(Ringer.DISMISS)
+                ctx.startService(close.putExtra("sequence", ""))
+                Thread.sleep(400)
+                assertEquals(puzzle, Ringer.ringing.value)
+                val sequence = Ringer.sequence.value
+                if (puzzle == "Memory") assertEquals(5, sequence.toSet().size)
+                else assertEquals(3, sequence.split(" ").size)
+                ctx.startService(close.putExtra("sequence", sequence))
+                ui.waitUntil(10000) { Ringer.ringing.value == null }
+            } finally { ctx.stopService(Intent(ctx, Ringer::class.java)) }
+        }
+    }
+
     @Test fun relaxationAndSettings() {
         val ctx = ui.activity
         try {

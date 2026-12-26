@@ -117,6 +117,7 @@ class Ringer : Service() {
         const val SNOOZE = "Snooze"
         val controls = MutableStateFlow<Wake?>(null)
         val problem = MutableStateFlow(0 to 0)
+        val sequence = MutableStateFlow("")
         const val DISMISS = "Dismiss"
     }
 
@@ -132,8 +133,11 @@ class Ringer : Service() {
         if (intent.action == DISMISS || intent.action == SNOOZE) {
             val wake = controls.value ?: run { stopSelf(); return START_NOT_STICKY }
             val (a, b) = problem.value
-            if (intent.action == DISMISS && wake.challenge && intent.getIntExtra("answer", -1) != a + b)
-                return START_NOT_STICKY
+            if (intent.action == DISMISS && wake.challenge) {
+                val correct = if (wake.puzzle == "Math") intent.getIntExtra("answer", -1) == a + b
+                    else sequence.value.isNotEmpty() && intent.getStringExtra("sequence") == sequence.value
+                if (!correct) return START_NOT_STICKY
+            }
             if (intent.action == SNOOZE && (!wake.canSnooze || !allowed())) {
                 Toast.makeText(this, "Snooze unavailable", Toast.LENGTH_LONG).show()
                 return START_NOT_STICKY
@@ -170,6 +174,11 @@ class Ringer : Service() {
         stopService(Intent(this, WindDownService::class.java))
         controls.value = wake
         problem.value = (12..69).random() to (11..29).random()
+        sequence.value = when (wake.puzzle) {
+            "Memory" -> (1..9).shuffled().take(5).joinToString("")
+            "Typing" -> listOf("rise", "sun", "light", "awake", "dawn", "sky", "morning").shuffled().take(3).joinToString(" ")
+            else -> ""
+        }
         val label = wake.label
         val open =
             PendingIntent.getActivity(this, 1, Intent(this, RingingActivity::class.java), FLAGS)

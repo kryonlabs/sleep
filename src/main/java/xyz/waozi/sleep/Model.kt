@@ -53,6 +53,7 @@ data class Wake(
     @ColumnInfo(defaultValue = "0") val fadeSeconds: Int = 0,
     @ColumnInfo(defaultValue = "0") val challenge: Boolean = false,
     @ColumnInfo(defaultValue = "''") val tone: String = "",
+    @ColumnInfo(defaultValue = "'Math'") val puzzle: String = "Math",
 ) : java.io.Serializable {
     val canSnooze get() = snoozeLimit < 0 || snoozeCount < snoozeLimit
 
@@ -143,7 +144,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
+@Database(entities = [Night::class, Wake::class], version = 3, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

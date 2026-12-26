@@ -267,6 +267,21 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             }
                         }
                     }
+                    val recent = history.firstOrNull()
+                    if (active == null && recent != null && stamp - recent.end in 0L..21600000L) item {
+                        CardBox {
+                            Text("Morning review", style = MaterialTheme.typography.titleMedium)
+                            Text("${duration(recent.minutes())} recorded · ${clock(recent.start).format(timeFormat)} – ${clock(recent.end).format(timeFormat)}", color = mint)
+                            Review(recent, store)
+                            TextButton({
+                                page = 2
+                                searching = false
+                                query = ""
+                                patterns = false
+                                scroll.requestScrollToItem(if (ringing == null) 4 else 5)
+                            }) { Text("Open diary entry") }
+                        }
+                    }
                     if (active == null) item {
                         CardBox {
                             Text("Nap timer", style = MaterialTheme.typography.titleMedium)

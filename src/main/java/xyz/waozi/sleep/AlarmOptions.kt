@@ -67,8 +67,15 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
         update(w.copy(snoozeMinutes = it))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Solve a sum to dismiss", Modifier.weight(1f))
+        Text("Wake-up challenge", Modifier.weight(1f))
         Switch(w.challenge, { update(w.copy(challenge = it)) })
+    }
+    if (w.challenge) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (mode in listOf("Math", "Memory", "Typing")) {
+                FilterChip(w.puzzle == mode, { update(w.copy(puzzle = mode)) }, { Text(mode) })
+            }
+        }
     }
 }
 
@@ -78,20 +85,54 @@ fun RingControls() {
     val wake by Ringer.controls.collectAsStateWithLifecycle()
     val w = wake ?: return
     val problem by Ringer.problem.collectAsStateWithLifecycle()
-    var answer by rememberSaveable(problem) { mutableStateOf("") }
+    val sequence by Ringer.sequence.collectAsStateWithLifecycle()
+    var answer by rememberSaveable(problem, sequence) { mutableStateOf("") }
     fun send(action: String) {
-        ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", answer.toIntOrNull() ?: -1))
+        ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", answer.toIntOrNull() ?: -1)
+            .putExtra("sequence", answer))
     }
     if (w.canSnooze) {
         Button({ send(Ringer.SNOOZE) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Snooze ${w.snoozeMinutes} min") }
         Spacer(Modifier.height(12.dp))
     }
     if (w.challenge) {
-        OutlinedTextField(answer, { answer = it.filter(Char::isDigit).take(3) },
-            label = { Text("${problem.first} + ${problem.second} = ?") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        when (w.puzzle) {
+            "Memory" -> MemoryChallenge(sequence, answer) { answer = it }
+            "Typing" -> {
+                Text("Type these words", color = dim)
+                Text(sequence, color = mint, style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(answer, { answer = it }, label = { Text("Your answer") }, singleLine = true)
+            }
+            "Math" -> OutlinedTextField(answer, { answer = it.filter(Char::isDigit).take(3) },
+                label = { Text("${problem.first} + ${problem.second} = ?") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        }
         Spacer(Modifier.height(12.dp))
     }
     Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
-        enabled = !w.challenge || answer.toIntOrNull() == problem.first + problem.second) { Text("Dismiss") }
+        enabled = !w.challenge || (if (w.puzzle == "Math") answer.toIntOrNull() == problem.first + problem.second
+            else answer.isNotEmpty() && answer == sequence)) { Text("Dismiss") }
+}
+
+@Composable
+private fun MemoryChallenge(sequence: String, answer: String, change: (String) -> Unit) {
+    var attempt by rememberSaveable(sequence) { mutableIntStateOf(0) }
+    var showing by remember(sequence, attempt) { mutableStateOf(answer.isEmpty()) }
+    LaunchedEffect(sequence, attempt) {
+        kotlinx.coroutines.delay(4000)
+        showing = false
+    }
+    Text(if (showing) "Remember the order" else "Enter the sequence", color = dim)
+    Text(if (showing) sequence.toList().joinToString("  ") else answer.padEnd(sequence.length, '·').toList().joinToString("  "),
+        color = mint, style = MaterialTheme.typography.headlineMedium)
+    for (row in 0..2) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in 1..3) {
+                val digit = row * 3 + n
+                OutlinedButton({ change(answer + digit) }, modifier = Modifier.weight(1f),
+                    enabled = !showing && answer.length < sequence.length) { Text("$digit") }
+            }
+        }
+    }
+    TextButton({ change(""); attempt++ }) { Text("Show again") }
 }
