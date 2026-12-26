@@ -554,7 +554,11 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
                 fontWeight = FontWeight.Light,
             )
             Text("Goal  ·  ${duration(goal.toLong())}", color = Color(0xffe0dcff))
-            Spacer(Modifier.height(96.dp))
+            if (active != null && recording) {
+                Box(Modifier.heightIn(min = 96.dp), contentAlignment = Alignment.CenterStart) {
+                    MonitorReading(active.start)
+                }
+            } else Spacer(Modifier.height(96.dp))
             Button(click, Modifier.fillMaxWidth().heightIn(min = 54.dp), colors = ButtonDefaults.buttonColors(containerColor = if (active == null) lilac else dawn, contentColor = night)) {
                 Icon(if (active == null && !sonarBusy) Icons.Rounded.Bedtime else Icons.Rounded.Stop, null)
                 Text(if (active == null && sonarBusy) "  Cancel calibration" else if (active == null) "  Start sleep" else "  Finish sleep", fontSize = 17.sp)

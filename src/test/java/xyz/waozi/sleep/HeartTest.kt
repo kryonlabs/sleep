@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HeartTest {
+    @Test fun staleReadingsNeverLookLive() {
+        val reading = MonitorStatus("64 bpm · recording", 1000)
+        assertEquals(reading.message, reading.label(30999))
+        assertFalse(reading.label(31000).contains("64 bpm"))
+        assertFalse(reading.fresh(999))
+        assertEquals("Disconnected", MonitorStatus("Disconnected").label(40000))
+    }
+
     @Test fun unsignedAndLittleEndian() {
         assertEquals(180, heartRate(byteArrayOf(0, -76)))
         assertEquals(260, heartRate(byteArrayOf(1, 4, 1)))

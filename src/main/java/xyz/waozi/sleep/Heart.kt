@@ -112,9 +112,15 @@ internal fun heartNight(lines: Sequence<String>, duration: Long): HeartNight {
 
 internal fun heartPoints(lines: Sequence<String>, duration: Long) = heartNight(lines, duration).points
 
+internal data class MonitorStatus(val message: String, val savedAt: Long? = null) {
+    fun fresh(at: Long) = savedAt != null && at - savedAt in 0L until 30000L
+    fun label(at: Long) = if (savedAt != null && !fresh(at)) "No recent heart rate. Check sensor contact." else message
+}
+
 @SuppressLint("MissingPermission")
 internal object Heart {
-    val status = MutableStateFlow<String?>(null)
+    val status = MutableStateFlow<MonitorStatus?>(null)
+    private fun report(message: String) { status.value = MonitorStatus(message) }
     fun prefs(c: Context) = c.getSharedPreferences("heart", Context.MODE_PRIVATE)
     private fun directory(c: Context) = File(c.noBackupFilesDir, "heart")
     private fun file(c: Context, start: Long) = File(directory(c), "$start.csv")
@@ -130,24 +136,34 @@ internal object Heart {
         stop()
         val prefs = prefs(c)
         if (!prefs.getBoolean("enabled", false)) return
-        val address = prefs.getString("address", null) ?: return
-        if (!allowed(c)) { status.value = "Allow Nearby devices to record heart rate."; return }
         active = start
         last = -10000L
-        status.value = "Waiting for monitor signal"
+        reconnect(c, start)
+    }
+
+    @Synchronized fun reconnect(c: Context, start: Long) {
+        if (active != start) return
+        disconnect()
+        val address = prefs(c).getString("address", null) ?: return
+        if (!allowed(c)) { report("Allow Nearby devices to record heart rate."); return }
+        report("Waiting for monitor signal")
         connection = runCatching {
             val adapter = c.getSystemService(BluetoothManager::class.java)?.adapter
             if (adapter?.isEnabled == true) adapter.getRemoteDevice(address)
                 .connectGatt(c.applicationContext, true, Listener(c.applicationContext), BluetoothDevice.TRANSPORT_LE) else null
         }.getOrNull()
-        if (connection == null) status.value = "Check Bluetooth and reconnect your monitor."
+        if (connection == null) report("Check Bluetooth and reconnect your monitor.")
     }
 
     @Synchronized fun stop() {
-        val gatt = connection
         active = null
-        connection = null
         status.value = null
+        disconnect()
+    }
+
+    private fun disconnect() {
+        val gatt = connection
+        connection = null
         runCatching { gatt?.disconnect() }
         runCatching { gatt?.close() }
     }
@@ -171,14 +187,14 @@ internal object Heart {
         private var gap = true
         private fun current(gatt: BluetoothGatt, block: () -> Unit) = synchronized(Heart) {
             if (gatt === connection) try { block() } catch (_: SecurityException) {
-                Heart.status.value = "Allow Nearby devices to reconnect."
+                report("Allow Nearby devices to reconnect.")
             }
         }
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = current(gatt) {
             gap = true
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                if (!gatt.discoverServices()) Heart.status.value = "Couldn’t read monitor services."
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) Heart.status.value = "Monitor disconnected"
+                if (!gatt.discoverServices()) report("Couldn’t read monitor services.")
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) report("Monitor disconnected")
         }
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = current(gatt) {
             val characteristic = gatt.getService(heartService)?.getCharacteristic(measurement)
@@ -190,10 +206,11 @@ internal object Heart {
                     descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     gatt.writeDescriptor(descriptor)
                 }
-            if (!subscribed) Heart.status.value = "Monitor couldn’t share heart rate."
+            if (!subscribed) report("Monitor couldn’t share heart rate.")
         }
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = current(gatt) {
-            Heart.status.value = if (status == BluetoothGatt.GATT_SUCCESS) "Connected · waiting for a reading" else "Check monitor pairing."
+            if (status != BluetoothGatt.GATT_SUCCESS) report("Check monitor pairing.")
+            else if (Heart.status.value?.savedAt == null) report("Connected · waiting for a reading")
         }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             characteristic.value?.let { onCharacteristicChanged(gatt, characteristic, it) }
@@ -201,7 +218,11 @@ internal object Heart {
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = current(gatt) {
             if (characteristic.uuid != measurement) return@current
             val start = active ?: return@current
-            val reading = heartMeasurement(value) ?: run { gap = true; return@current }
+            val reading = heartMeasurement(value) ?: run {
+                gap = true
+                if (value.isNotEmpty() && value[0].toInt() and 6 == 4) report("Check heart monitor contact.")
+                return@current
+            }
             val bpm = reading.bpm
             val elapsed = now() - start
             val rr = reading.rr
@@ -215,8 +236,8 @@ internal object Heart {
                 file(context, start).appendText("$row\n")
                 last = elapsed
                 gap = rr.isEmpty()
-                status.value = "$bpm bpm · recording"
-            } catch (_: java.io.IOException) { status.value = "Couldn’t save readings. Check available storage." }
+                status.value = MonitorStatus("$bpm bpm · recording", android.os.SystemClock.elapsedRealtime())
+            } catch (_: java.io.IOException) { report("Couldn’t save readings. Check available storage.") }
         }
     }
 }

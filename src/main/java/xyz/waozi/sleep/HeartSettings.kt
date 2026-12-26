@@ -25,6 +25,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
+@Composable
+internal fun MonitorReading(start: Long? = null) {
+    val context = LocalContext.current
+    val status by Heart.status.collectAsState()
+    val current = status ?: return
+    var time by remember(current) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(current) {
+        current.savedAt?.let {
+            delay(it + 30000L - android.os.SystemClock.elapsedRealtime())
+            time = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Rounded.Favorite, "Heart monitor")
+        Text(current.label(time), Modifier.weight(1f))
+        if (start != null && !current.fresh(time)) {
+            TextButton({ Heart.reconnect(context, start) }) { Text("Reconnect") }
+        }
+    }
+}
+
 @SuppressLint("MissingPermission")
 @Composable
 fun HeartSettings(tracking: Boolean) {
@@ -37,7 +58,6 @@ fun HeartSettings(tracking: Boolean) {
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var scanning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val status by Heart.status.collectAsState()
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (heartPermissions.all { context.checkSelfPermission(it) == PERMISSION_GRANTED }) scanning = !tracking
         else message = "Allow Bluetooth discovery in app permissions to find a monitor."
@@ -60,6 +80,13 @@ fun HeartSettings(tracking: Boolean) {
         try {
             val scanner = adapter?.bluetoothLeScanner
             if (scanner == null) { message = "Turn on Bluetooth to find your monitor."; return@LaunchedEffect }
+            if (android.os.Build.VERSION.SDK_INT < 31 &&
+                androidx.core.location.LocationManagerCompat.isLocationEnabled(
+                    context.getSystemService(android.location.LocationManager::class.java)!!
+                ).not()) {
+                message = "Turn on Location in Android settings to find Bluetooth monitors."
+                return@LaunchedEffect
+            }
             val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(heartService)).build()
             try {
                 scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
@@ -83,7 +110,10 @@ fun HeartSettings(tracking: Boolean) {
                 }, enabled = !tracking)
             }
             Text("Readings stay on this device. Recording runs only during sleep tracking.", style = MaterialTheme.typography.bodyMedium)
-            if (tracking) Text(status ?: "Finish tracking to change your monitor.")
+            if (tracking) {
+                MonitorReading()
+                Text("Finish tracking to change your monitor.")
+            }
             else if (adapter == null) Text("Bluetooth isn’t available on this device.")
             else {
                 Row {

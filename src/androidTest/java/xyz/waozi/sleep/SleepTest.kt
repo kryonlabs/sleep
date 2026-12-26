@@ -23,6 +23,28 @@ class SleepTest {
         ui.onNode(match).performScrollTo().performClick()
     }
 
+    @Test fun failedMonitorRetryKeepsSameNight() {
+        val context = ui.activity.applicationContext
+        val store = ui.activity.app.store
+        Heart.prefs(context).edit().putBoolean("enabled", true).putString("address", "invalid").apply()
+        try {
+            tap("Start sleep")
+            ui.waitUntil(15000) { Tracker.running.value }
+            val start = runBlocking { requireNotNull(store.active()).start }
+            tap("Reconnect")
+            ui.onNodeWithText("Check Bluetooth and reconnect your monitor.").assertExists()
+            Assert.assertEquals(start, runBlocking { store.active()?.start })
+            tap("Finish sleep")
+            ui.waitUntil(15000) { !Tracker.running.value }
+            Assert.assertNull(Heart.status.value)
+            Heart.reconnect(context, start)
+            Assert.assertNull(Heart.status.value)
+            runBlocking { store.remove(start) }
+        } finally {
+            Heart.prefs(context).edit().clear().apply()
+        }
+    }
+
     @Test
     fun trackingAndDiary() {
         tap("Start sleep")

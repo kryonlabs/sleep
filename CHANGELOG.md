@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- See heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
 - Inspect individual heart rate readings and view a night’s Health Connect readings separately for each source app.
 - Browse by category and practice all 16 wake-up challenges in the alarm editor, including tapping 1 through 9 on a shuffled grid.
 - Keep the next sound level intact when monitoring resumes after an interrupted write.
