@@ -121,16 +121,17 @@ fun HeartSettings(tracking: Boolean) {
 @Composable
 fun HeartGraph(night: Night) {
     val context = LocalContext.current
-    var points by remember(night.start, night.end) { mutableStateOf(emptyList<HeartPoint>()) }
+    var data by remember(night.start, night.end) { mutableStateOf(HeartNight(emptyList(), null)) }
     var readError by remember(night.start, night.end) { mutableStateOf(false) }
     LaunchedEffect(night.start, night.end) {
-        try { points = withContext(Dispatchers.IO) { Heart.read(context, night) } }
+        try { data = withContext(Dispatchers.IO) { Heart.read(context, night) } }
         catch (_: java.io.IOException) { readError = true }
     }
     if (readError) {
         Text("Couldn’t read this night’s heart rate data.", color = MaterialTheme.colorScheme.error)
         return
     }
+    val points = data.points
     if (points.isEmpty()) return
     val low = points.minOf { it.bpm }
     val high = points.maxOf { it.bpm }
@@ -145,6 +146,9 @@ fun HeartGraph(night: Night) {
             }
             Text("$average bpm average", style = MaterialTheme.typography.headlineSmall)
             Text("$low–$high bpm · ${points.size} readings", style = MaterialTheme.typography.labelMedium)
+            data.rmssdMs?.let {
+                Text("Nightly RMSSD · %.1f ms".format(it), style = MaterialTheme.typography.bodyMedium)
+            }
             Canvas(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)) {
                 for (i in 0..2) {
                     val y = size.height * i / 2f
