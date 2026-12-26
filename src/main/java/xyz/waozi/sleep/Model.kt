@@ -49,6 +49,21 @@ data class Wake(
 
     fun includes(day: Int) = days and (1 shl day) != 0
 
+    // A snooze may expire before the original smart wake time, even on the previous day.
+    fun consumed(due: Long, fired: Long) =
+        copy(enabled = days != 0, snooze = 0, skipUntil = maxOf(skipUntil, due, fired))
+
+    fun accepts(due: Long, stamp: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        if (!enabled || due <= 0 || due > stamp) return false
+        if (snooze != 0L) return snooze == due
+        return next(due - 1, zone) == due
+    }
+
+    fun snoozed(occurrence: Long, stamp: Long): Wake? {
+        if (occurrence != skipUntil || snooze != 0L) return null
+        return copy(enabled = true, snooze = stamp + 600000)
+    }
+
     fun next(after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
         if (snooze > after) return snooze
         val today = Instant.ofEpochMilli(maxOf(after, skipUntil)).atZone(zone).toLocalDate()

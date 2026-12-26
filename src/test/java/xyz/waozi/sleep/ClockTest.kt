@@ -41,4 +41,36 @@ class ClockTest {
         assertEquals(stamp + 600000, Wake(1, 420, snooze = stamp + 600000).next(stamp, zone))
         assertEquals(480L, Night(stamp - 480 * 60000, stamp).minutes())
     }
+
+    @Test
+    fun earlySnoozePreservesOriginalOccurrenceAcrossMidnight() {
+        val due = date("2026-03-06T00:05")
+        val early = due - 1200000
+        val consumed = Wake(1, 5, days = 16, smart = true).consumed(due, early)
+        val pending = consumed.snoozed(due, early)!!
+        val snooze = early + 600000
+        assertEquals(snooze, pending.next(early, zone))
+        assertTrue(pending.accepts(snooze, snooze, zone))
+        assertFalse(pending.accepts(due, due, zone))
+        val done = pending.consumed(snooze, snooze)
+        assertFalse(done.accepts(due, due, zone))
+        assertFalse(done.accepts(snooze, due, zone))
+        assertEquals(date("2026-03-13T00:05"), done.next(snooze, zone))
+    }
+
+    @Test
+    fun staleDeliveriesAndEditsCannotReviveAlarm() {
+        val due = date("2026-03-06T07:00")
+        val alarm = Wake(1, 420)
+        assertTrue(alarm.accepts(due, due + 50, zone))
+        assertFalse(alarm.accepts(due, due - 1, zone))
+        assertFalse(alarm.copy(minute = 421).accepts(due, due, zone))
+        val done = alarm.consumed(due, due + 50)
+        assertFalse(done.enabled)
+        assertNull(alarm.snoozed(done.skipUntil, due + 100))
+        val pending = done.snoozed(done.skipUntil, due + 100)!!
+        assertTrue(pending.enabled)
+        assertNull(pending.snoozed(done.skipUntil, due + 200))
+        assertFalse(pending.consumed(pending.snooze, pending.snooze).enabled)
+    }
 }

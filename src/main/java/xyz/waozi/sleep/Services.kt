@@ -23,17 +23,24 @@ fun Context.allowed() = Build.VERSION.SDK_INT < 31 || scheduler.canScheduleExact
 private fun Context.home() =
     PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), FLAGS)
 
-private fun Context.trigger(w: Wake) =
+private fun Context.trigger(w: Wake, due: Long = 0) =
     PendingIntent.getBroadcast(
         this,
         w.id,
-        Intent(this, AlarmReceiver::class.java).setAction(FIRE).putExtra("id", w.id),
+        Intent(this, AlarmReceiver::class.java)
+            .setAction(FIRE)
+            .putExtra("id", w.id)
+            .putExtra("due", due),
         FLAGS,
     )
 
 private fun Context.schedule(w: Wake, after: Long = now()) {
     if (!w.enabled) scheduler.cancel(trigger(w))
-    else scheduler.setAlarmClock(AlarmManager.AlarmClockInfo(w.next(after), home()), trigger(w))
+    else {
+        // A clock change can race a pending snooze delivery. Keep its exact identity.
+        val due = if (w.snooze != 0L) w.snooze else w.next(after)
+        scheduler.setAlarmClock(AlarmManager.AlarmClockInfo(due, home()), trigger(w, due))
+    }
 }
 
 suspend fun Context.change(w: Wake, delete: Boolean = false) =
@@ -52,7 +59,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (intent.action == FIRE) {
                         val wake =
                             context.app.store.alarm(intent.getIntExtra("id", -1)) ?: return@withLock
-                        if (wake.enabled) context.ring(wake)
+                        val due = intent.getLongExtra("due", 0)
+                        if (wake.accepts(due, now())) context.ring(wake, due)
                     } else if (context.allowed()) {
                         context.app.store.enabled().forEach { context.schedule(it) }
                     }
@@ -64,13 +72,16 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 }
 
-private suspend fun Context.ring(w: Wake, after: Long = now()) {
+private suspend fun Context.ring(w: Wake, due: Long) = withContext(NonCancellable) {
+    val next = w.consumed(due, now())
     startForegroundService(
-        Intent(this, Ringer::class.java).putExtra("id", w.id).putExtra("label", w.label)
+        Intent(this@ring, Ringer::class.java)
+            .putExtra("id", w.id)
+            .putExtra("label", w.label)
+            .putExtra("occurrence", next.skipUntil)
     )
-    val next = w.copy(enabled = w.days != 0, snooze = 0, skipUntil = after)
     app.store.save(next)
-    schedule(next, after)
+    schedule(next)
 }
 
 private fun Service.notice(alarm: Boolean): Notification.Builder {
@@ -107,6 +118,7 @@ class Ringer : Service() {
 
     private var player: MediaPlayer? = null
     private var current = -1
+    private var occurrence = 0L
     private val vibrator by lazy { getSystemService(Vibrator::class.java)!! }
 
     override fun onBind(intent: Intent?) = null
@@ -114,11 +126,17 @@ class Ringer : Service() {
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         if (intent.action == DISMISS || intent.action == SNOOZE) {
             val id = current
-            if (intent.action == SNOOZE)
+            val token = occurrence
+            val stamp = now()
+            current = -1
+            if (intent.action == SNOOZE && token != 0L)
                 app.scope.launch {
-                    val alarm = app.store.alarm(id) ?: return@launch
                     try {
-                        change(alarm.copy(enabled = true, snooze = now() + 600000))
+                        alarmLock.withLock {
+                            val updated = app.store.alarm(id)?.snoozed(token, stamp) ?: return@withLock
+                            schedule(updated)
+                            app.store.save(updated)
+                        }
                     } catch (_: SecurityException) {
                         Toast.makeText(
                                 applicationContext,
@@ -131,6 +149,7 @@ class Ringer : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        occurrence = intent.getLongExtra("occurrence", 0)
         current = intent.getIntExtra("id", -1)
         val label = intent.getStringExtra("label") ?: "Wake up"
         val open =
@@ -278,7 +297,10 @@ class Tracker : Service(), SensorEventListener {
                     .firstOrNull {
                         it.smart && it.snooze == 0L && it.next(stamp) - stamp in 1..1200000
                     }
-                    ?.let { ring(it, it.next(stamp)) }
+                    ?.let {
+                        val due = it.next(stamp)
+                        if (due > now()) ring(it, due)
+                    }
             }
         }
     }
