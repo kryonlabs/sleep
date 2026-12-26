@@ -90,33 +90,48 @@ internal fun readDiary(input: InputStream): List<Night> = input.bufferedReader()
     }.toList()
 }
 
+private enum class DiaryTransfer { Save, Restore, SleepAndroid, Plees }
+
 @Composable
 fun DiaryFiles(history: List<Night>) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by rememberSaveable { mutableStateOf("") }
-    fun transfer(uri: Uri?, exporting: Boolean, csv: Boolean = false) {
+    fun transfer(uri: Uri?, action: DiaryTransfer) {
         if (uri == null) return
         scope.launch {
             result = try {
                 withContext(Dispatchers.IO) {
-                    if (exporting) {
+                    if (action == DiaryTransfer.Save) {
                         writeDiary(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")), history)
                         "Saved ${history.size} entries"
                     } else {
                         val input = requireNotNull(ctx.contentResolver.openInputStream(uri))
-                        val rows = if (csv) readSleepExport(input) else readDiary(input)
+                        val rows = when (action) {
+                            DiaryTransfer.SleepAndroid -> readSleepExport(input)
+                            DiaryTransfer.Plees -> readPleesCsv(input)
+                            DiaryTransfer.Restore -> readDiary(input)
+                            DiaryTransfer.Save -> error("Unexpected save")
+                        }
                         val count = ctx.app.store.importNights(rows)
                         "Restored $count entries · ${rows.size - count} overlaps skipped"
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else if (csv) "Check the dates, time zones and format of the Sleep as Android export." else "Cannot restore. Choose a valid Sleep diary backup." }
+            catch (_: Exception) {
+                when (action) {
+                    DiaryTransfer.Save -> "Could not save. Check storage and try again."
+                    DiaryTransfer.SleepAndroid -> "Check the dates, time zones and format of the Sleep as Android export."
+                    DiaryTransfer.Plees -> "Choose a Plees CSV with Pretty backup off. Check for unfinished or overlapping nights."
+                    DiaryTransfer.Restore -> "Cannot restore. Choose a valid Sleep diary backup."
+                }
+            }
         }
     }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, true) }
-    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, false) }
-    val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, false, true) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, DiaryTransfer.Save) }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.Restore) }
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.SleepAndroid) }
+    val plees = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.Plees) }
     CardBox {
         Text("Diary backup", style = MaterialTheme.typography.titleMedium)
         Text("Includes dates, movement, notes, ratings and tags. Audio stays on this phone. Restoring keeps existing nights.", color = dim)
@@ -127,6 +142,8 @@ fun DiaryFiles(history: List<Night>) {
         HorizontalDivider()
         TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV or ZIP") }
         Text("Imports times, comments, tags and whole-star ratings. Sensor data, events and audio are excluded.", color = dim)
+        TextButton({ plees.launch(arrayOf("*/*")) }) { Text("Import Plees Tracker CSV") }
+        Text("Turn off Pretty backup in Plees. Imports times, ratings and comments. Wake counts appear in notes.", color = dim)
         if (result.isNotEmpty()) Text(result, color = mint)
     }
 }

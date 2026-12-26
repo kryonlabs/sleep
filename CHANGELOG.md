@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Record overnight heart rate from a Bluetooth LE monitor and review the graph in Diary.
+- Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.
+- Import Plees Tracker CSV backups with comments, ratings and wake counts.
 - Play an HTTPS radio stream or mix stereo binaural tones with sleep sounds.
 
 - Explore the redesigned night theme, search settings and choose sound mixes for drizzle, coast or storm.

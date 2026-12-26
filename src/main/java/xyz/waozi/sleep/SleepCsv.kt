@@ -110,3 +110,66 @@ internal fun readSleepExport(input: InputStream, stamp: Long = now()): List<Nigh
         }
     }
 }
+
+// Plees uses ordinary CSV quoting, including literal line breaks in comments.
+private fun java.io.BufferedReader.pleesRecord(): List<String>? {
+    val fields = mutableListOf<String>()
+    var ch = read()
+    if (ch == -1) return null
+    while (true) {
+        require(fields.size < 8)
+        val field = StringBuilder()
+        if (ch == '"'.code) {
+            while (true) {
+                ch = read()
+                require(ch != -1)
+                if (ch == '"'.code) {
+                    ch = read()
+                    if (ch != '"'.code) break
+                }
+                field.append(ch.toChar())
+                require(field.length <= 65536)
+            }
+        } else {
+            while (ch != -1 && ch != ','.code && ch != '\r'.code && ch != '\n'.code) {
+                require(ch != '"'.code && field.length < 65536)
+                field.append(ch.toChar())
+                ch = read()
+            }
+        }
+        fields.add(field.toString())
+        when (ch) {
+            -1, '\n'.code -> return fields
+            '\r'.code -> { require(read() == '\n'.code); return fields }
+            ','.code -> ch = read()
+            else -> error("Unexpected text after quoted field")
+        }
+    }
+}
+
+internal fun readPleesCsv(input: InputStream, stamp: Long = now()): List<Night> =
+    input.bufferedReader().use { reader ->
+        val schema = listOf("sid", "start", "stop", "rating", "comment", "wakes", "health_connect_id", "health_connect_version")
+        val header = requireNotNull(reader.pleesRecord())
+        require(header.size in setOf(4, 5, 6, 8) && header.first().removePrefix("\uFEFF") == schema.first() &&
+            header.drop(1) == schema.take(header.size).drop(1))
+        val rows = mutableListOf<Night>()
+        var remaining = 16_000_000
+        while (true) {
+            val fields = reader.pleesRecord() ?: break
+            remaining -= fields.sumOf { it.length + 1 }
+            require(remaining >= 0 && fields.size == header.size && fields[0].toLong() >= 0)
+            val start = fields[1].toLong()
+            val end = fields[2].toLong()
+            val rating = fields[3].toInt()
+            require(start > 0 && start < end && end <= stamp && rating in 0..5)
+            val comment = fields.getOrNull(4).orEmpty()
+            val wakes = fields.getOrNull(5)?.toInt()
+            require(wakes == null || wakes >= 0)
+            val note = if (wakes == null) comment else listOf(comment, "Wake-ups: $wakes").filter { it.isNotEmpty() }.joinToString("\n")
+            val tags = tag.findAll(comment).map { it.value.lowercase() }.distinct().joinToString(" ")
+            rows.add(Night(start, end, rating = rating, note = note, tags = tags))
+        }
+        require(rows.isNotEmpty())
+        rows
+    }
