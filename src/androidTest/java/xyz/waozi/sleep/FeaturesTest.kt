@@ -102,7 +102,7 @@ class FeaturesTest {
 
     @Test fun sequenceChallengesRejectAnEmptyAnswer() {
         val ctx = ui.activity
-        for (puzzle in listOf("Memory", "Typing")) {
+        for (puzzle in listOf("Memory", "Typing", "Sheep")) {
             val alarm = Wake(773, 420, label = puzzle, challenge = true, puzzle = puzzle,
                 snoozeLimit = 0, vibrate = false, fadeSeconds = 30)
             try {
@@ -115,7 +115,10 @@ class FeaturesTest {
                 assertEquals(puzzle, Ringer.ringing.value)
                 val sequence = Ringer.sequence.value
                 if (puzzle == "Memory") assertEquals(5, sequence.toSet().size)
-                else assertEquals(3, sequence.split(" ").size)
+                else if (puzzle == "Sheep") {
+                    assertEquals(3, sequence.toSet().size)
+                    assertTrue(sequence.all { it in '0'..'8' })
+                } else assertEquals(3, sequence.split(" ").size)
                 ctx.startService(close.putExtra("sequence", sequence))
                 ui.waitUntil(10000) { Ringer.ringing.value == null }
             } finally { ctx.stopService(Intent(ctx, Ringer::class.java)) }

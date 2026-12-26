@@ -76,7 +76,7 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.checkMinutes > 0) Text("Confirm you’re awake within one minute of the notification or the alarm will ring once more.", color = dim)
     if (w.challenge) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing")) {
+            for (mode in listOf("Math", "Memory", "Typing", "Sheep")) {
                 FilterChip(w.puzzle == mode, { update(w.copy(puzzle = mode)) }, { Text(mode) })
             }
         }
@@ -101,6 +101,7 @@ fun RingControls() {
     }
     if (w.challenge) {
         when (w.puzzle) {
+            "Sheep" -> SheepChallenge(sequence, answer) { answer = it }
             "Memory" -> MemoryChallenge(sequence, answer) { answer = it }
             "Typing" -> {
                 Text("Type these words", color = dim)

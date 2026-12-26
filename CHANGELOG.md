@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Track overnight movement and timed naps, with optional local noise clips and playback.
-- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory or typing challenges.
+- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing or sleeping sheep challenges.
 - Optionally check that you’re awake after dismissal and ring again if you miss the prompt.
 - Mix rain, surf and wind with a fade timer or follow a one-minute breathing guide.
 - Review the latest recording, edit manual entries, rate, tag and search nights, inspect movement and compare sleep patterns over a year.
