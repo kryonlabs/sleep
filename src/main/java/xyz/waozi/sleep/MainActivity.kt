@@ -370,6 +370,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     } }
                     item { BedtimeOptions(::withNotifications) }
                     item { DiaryFiles(history) }
+                    item { HealthSettings() }
                 }
                 2 -> {
                     if (searching) item {
@@ -765,7 +766,7 @@ private fun AlarmEditor(
                         label = w.label.trim().ifBlank { "Wake up" },
                     )
                 )
-            }) {
+            }, enabled = !w.challenge || w.puzzle !in listOf("QR", "NFC")) {
                 Text("Save alarm")
             }
         },

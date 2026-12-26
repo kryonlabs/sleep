@@ -197,7 +197,8 @@ class Ringer : Service() {
         stopService(Intent(this, WindDownService::class.java))
         controls.value = wake
         problem.value = (12..69).random() to (11..29).random()
-        sequence.value = when (wake.puzzle) {
+        sequence.value = when (wake.puzzle.substringBefore(':')) {
+            "QR", "NFC" -> wake.puzzle.substringAfter(':', "")
             "Sheep" -> (0..8).shuffled().take(3).joinToString("")
             "Memory" -> (1..9).shuffled().take(5).joinToString("")
             "Typing" -> listOf("rise", "sun", "light", "awake", "dawn", "sky", "morning").shuffled().take(3).joinToString(" ")

@@ -75,10 +75,16 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     }
     if (w.checkMinutes > 0) Text("Confirm you’re awake within one minute of the notification or the alarm will ring once more.", color = dim)
     if (w.challenge) {
+        val kind = w.puzzle.substringBefore(':')
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing", "Sheep")) {
-                FilterChip(w.puzzle == mode, { update(w.copy(puzzle = mode)) }, { Text(mode) })
+            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC")) {
+                FilterChip(kind == mode, { if (kind != mode) update(w.copy(puzzle = mode)) }, { Text(mode) }, enabled = ctx.canScan(mode))
             }
+        }
+        if (kind == "QR" || kind == "NFC") {
+            Text("Keep the original ${if (kind == "QR") "QR code" else "NFC tag"} available. You must scan it again to dismiss. Only a fingerprint is saved.", color = dim)
+            if (w.puzzle == kind) ScanChallenge(kind, "") { update(w.copy(puzzle = "$kind:$it")) }
+            else TextButton({ update(w.copy(puzzle = kind)) }) { Text("Paired · scan a different one") }
         }
     }
 }
@@ -100,7 +106,9 @@ fun RingControls() {
         Spacer(Modifier.height(12.dp))
     }
     if (w.challenge) {
-        when (w.puzzle) {
+        when (val kind = w.puzzle.substringBefore(':')) {
+            "NFC", "QR" -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { answer = it }
+                else Text("Matched", color = mint)
             "Sheep" -> SheepChallenge(sequence, answer) { answer = it }
             "Memory" -> MemoryChallenge(sequence, answer) { answer = it }
             "Typing" -> {
