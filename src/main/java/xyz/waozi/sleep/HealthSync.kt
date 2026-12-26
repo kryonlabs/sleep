@@ -33,17 +33,9 @@ internal suspend fun syncHealth(client: HealthConnectClient, store: Store): Stri
     val until = Instant.ofEpochMilli(now())
     val since = until.minusSeconds(29 * 86400L)
     val remote = mutableListOf<Night>()
-    var page: String? = null
-    do {
-        val response = client.readRecords(ReadRecordsRequest(
-            recordType = SleepSessionRecord::class,
-            timeRangeFilter = TimeRangeFilter.between(since.minusSeconds(86400), until),
-            pageToken = page,
-        ))
-        response.records.mapTo(remote) { Night(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
-        page = response.pageToken
-    } while (page != null)
-
+    visitHealthSessions(client, since.minusSeconds(86400), until) {
+        remote += Night(it.startTime.toEpochMilli(), it.endTime.toEpochMilli())
+    }
     val plan = healthPlan(store.records(), remote, since.toEpochMilli(), until.toEpochMilli())
     val zone = ZoneId.systemDefault()
     for (batch in plan.exports.chunked(100)) {
@@ -59,4 +51,19 @@ internal suspend fun syncHealth(client: HealthConnectClient, store: Store): Stri
     }
     val imported = store.importNights(plan.imports)
     "Imported $imported · Exported ${plan.exports.size}"
+}
+
+internal suspend fun visitHealthSessions(
+    client: HealthConnectClient, since: Instant, until: Instant, visit: (SleepSessionRecord) -> Unit,
+) {
+    var page: String? = null
+    do {
+        val response = client.readRecords(ReadRecordsRequest(
+            recordType = SleepSessionRecord::class,
+            timeRangeFilter = TimeRangeFilter.between(since, until),
+            pageToken = page,
+        ))
+        response.records.forEach(visit)
+        page = response.pageToken
+    } while (page != null)
 }

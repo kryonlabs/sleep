@@ -1,0 +1,55 @@
+package xyz.waozi.sleep
+
+import androidx.health.connect.client.records.SleepSessionRecord as Session
+
+internal val stageLabels = linkedMapOf(
+    Session.STAGE_TYPE_OUT_OF_BED to "Out of bed",
+    Session.STAGE_TYPE_AWAKE to "Awake",
+    Session.STAGE_TYPE_AWAKE_IN_BED to "Awake in bed",
+    Session.STAGE_TYPE_REM to "REM",
+    Session.STAGE_TYPE_LIGHT to "Light",
+    Session.STAGE_TYPE_DEEP to "Deep",
+    Session.STAGE_TYPE_SLEEPING to "Asleep, unspecified",
+)
+
+internal data class StageSpan(val start: Long, val end: Long, val type: Int)
+
+// Count agreeing observations once. Leave gaps and contradictory observations unclassified.
+internal fun stageTimeline(night: Night, observations: List<StageSpan>): List<StageSpan> {
+    val changes = sortedMapOf<Long, MutableList<Pair<Int, Int>>>()
+    for (span in observations) {
+        val start = maxOf(night.start, span.start)
+        val end = minOf(night.end, span.end)
+        if (start >= end || span.type !in stageLabels) continue
+        changes.getOrPut(start) { mutableListOf() }.add(span.type to 1)
+        changes.getOrPut(end) { mutableListOf() }.add(span.type to -1)
+    }
+    val result = mutableListOf<StageSpan>()
+    val active = mutableMapOf<Int, Int>()
+    var previous = night.start
+    for ((time, events) in changes) {
+        val type = active.keys.singleOrNull()
+        if (type != null && previous < time) {
+            val last = result.lastOrNull()
+            if (last != null && last.end == previous && last.type == type) {
+                result[result.lastIndex] = last.copy(end = time)
+            } else result += StageSpan(previous, time, type)
+        }
+        for ((stage, delta) in events) {
+            val count = active.getOrDefault(stage, 0) + delta
+            if (count == 0) active.remove(stage) else active[stage] = count
+        }
+        previous = time
+    }
+    return result
+}
+
+internal fun stageTotals(spans: List<StageSpan>) = spans.groupBy { it.type }
+    .mapValues { (_, group) -> group.sumOf { it.end - it.start } }
+
+internal fun encodeStages(spans: List<StageSpan>) = spans.joinToString(";") { "${it.start},${it.end},${it.type}" }
+
+internal fun decodeStages(text: String): List<StageSpan> = text.split(';').filter { it.isNotEmpty() }.map {
+    val (start, end, type) = it.split(',')
+    StageSpan(start.toLong(), end.toLong(), type.toInt())
+}

@@ -17,7 +17,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
 import kotlinx.coroutines.*
 
-private const val disclosure = "Sync exchanges completed sleep start and end times from the last 29 days with Health Connect. Overlaps are skipped. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
+private const val disclosure = "Sync exchanges completed sleep start and end times from the last 29 days with Health Connect. Overlaps are skipped. Diary can separately read and save reported stages on this device when you ask. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
 private const val denied = "Allow both read and write access for sleep in Health Connect, then sync again."
 
 class HealthPrivacyActivity : ComponentActivity() {

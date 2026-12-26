@@ -1,0 +1,132 @@
+package xyz.waozi.sleep
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.SleepSessionRecord
+import java.time.Instant
+import kotlinx.coroutines.*
+
+private val Night.stageKey get() = "$start-$end"
+private val Context.stages get() = getSharedPreferences("health_stages", Context.MODE_PRIVATE)
+
+fun clearHealthStages(context: Context, entry: Night) {
+    context.stages.edit().remove(entry.stageKey).apply()
+}
+
+private suspend fun readStages(client: HealthConnectClient, entry: Night): List<StageSpan> {
+    val spans = mutableListOf<StageSpan>()
+    visitHealthSessions(client, Instant.ofEpochMilli(entry.start), Instant.ofEpochMilli(entry.end)) { record ->
+        record.stages.mapTo(spans) { StageSpan(it.startTime.toEpochMilli(), it.endTime.toEpochMilli(), it.stage) }
+    }
+    return stageTimeline(entry, spans)
+}
+
+@Composable
+fun HealthStages(entry: Night) {
+    if (entry.end <= entry.start) return
+    key(entry.stageKey) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var spans by remember { mutableStateOf(emptyList<StageSpan>()) }
+        var confirm by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) {
+            spans = withContext(Dispatchers.IO) { decodeStages(context.stages.getString(entry.stageKey, null).orEmpty()) }
+        }
+        val permission = HealthPermission.getReadPermission(SleepSessionRecord::class)
+        val denied = "Allow Sleep to read sleep in Health Connect, then try again."
+        fun load(ask: (() -> Unit)? = null) {
+            busy = true
+            message = ""
+            scope.launch {
+                try {
+                    val client = HealthConnectClient.getOrCreate(context)
+                    if (permission !in client.permissionController.getGrantedPermissions()) {
+                        if (ask != null) ask() else message = denied
+                        return@launch
+                    }
+                    val data = withContext(Dispatchers.IO) { readStages(client, entry) }
+                    if (data.isEmpty()) {
+                        message = "No unambiguous stages received. Check the date and your wearable’s Health Connect sharing."
+                    } else {
+                        context.stages.edit().putString(entry.stageKey, encodeStages(data)).apply()
+                        spans = data
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: SecurityException) {
+                    message = denied
+                } catch (_: Exception) {
+                    message = "Could not read stages. Check Health Connect access and try a recent night."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+        val request = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+            if (permission in it) load() else message = denied
+        }
+        if (spans.isNotEmpty()) {
+            StageChart(entry, spans)
+            TextButton(enabled = !busy, onClick = {
+                clearHealthStages(context, entry)
+                spans = emptyList()
+                message = ""
+            }) { Text("Remove saved stages") }
+        }
+        if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) {
+            TextButton(enabled = !busy, onClick = { confirm = true }) {
+                Text(if (spans.isEmpty()) "Get sleep stages" else "Refresh sleep stages")
+            }
+        }
+        if (message.isNotEmpty()) Text(message)
+        if (confirm) AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Save stages from Health Connect?") },
+            text = { Text("Read sleep stages for this diary entry and store them on this device until removed. This replaces previously saved stages when data is available. Nothing is written to Health Connect.") },
+            confirmButton = { TextButton(onClick = {
+                confirm = false
+                load { request.launch(setOf(permission)) }
+            }) { Text("Read and save") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun StageChart(entry: Night, spans: List<StageSpan>) {
+    val totals = remember(spans) { stageTotals(spans) }
+    val length = entry.end - entry.start
+    val colors = listOf(0xfff2a275, 0xffffcf87, 0xffffaebc, 0xffd9aaff, 0xff8cdbe4, 0xff8b9cff, 0xffaae6bf)
+    Text("Saved Health Connect stages", style = MaterialTheme.typography.titleMedium)
+    stageLabels.entries.forEachIndexed { index, (type, label) ->
+        val total = totals[type] ?: return@forEachIndexed
+        val color = Color(colors[index])
+        Text("$label · ${stageDuration(total)}", color = color)
+        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            drawRect(Color.White.copy(alpha = 0.08f))
+            for (span in spans) if (span.type == type) {
+                val x = size.width * (span.start - entry.start) / length
+                drawRect(color, Offset(x, 0f), Size(size.width * (span.end - span.start) / length, size.height))
+            }
+        }
+    }
+    val missing = length - totals.values.sum()
+    if (missing > 0) Text("Missing or conflicting · ${stageDuration(missing)}")
+}
+
+private fun stageDuration(ms: Long) = if (ms < 60000) "<1 min" else duration(ms / 60000)
