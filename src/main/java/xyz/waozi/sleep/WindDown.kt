@@ -31,6 +31,9 @@ internal fun SharedPreferences.readMix() = NatureMix(
 fun WindDown() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("windDown", Context.MODE_PRIVATE) }
+    var radio by remember { mutableStateOf(prefs.getBoolean("radio", false)) }
+    var station by remember { mutableStateOf(prefs.getString("station", "").orEmpty()) }
+    var difference by remember { mutableIntStateOf(prefs.getInt("difference", 0)) }
     var mix by remember { mutableStateOf(prefs.readMix()) }
     var minutes by remember { mutableIntStateOf(prefs.getInt("minutes", 30)) }
     var fade by remember { mutableIntStateOf(prefs.getInt("fade", 30)) }
@@ -50,25 +53,49 @@ fun WindDown() {
             Text("Sleep sounds", Modifier.padding(14.dp), color = androidx.compose.ui.graphics.Color.White,
                 style = MaterialTheme.typography.titleLarge.copy(shadow = androidx.compose.ui.graphics.Shadow(night, blurRadius = 9f)))
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((name, preset) in soundPresets) FilterChip(mix == preset, {
-                prefs.edit().putFloat("Rain", preset.rain).putFloat("Surf", preset.surf).putFloat("Wind", preset.wind).apply()
-                mix = preset
-                WindDownService.mix.value = preset
-            }, { Text(name) })
-        }
-        for ((label, value) in listOf("Rain" to mix.rain, "Surf" to mix.surf, "Wind" to mix.wind)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(when (label) { "Rain" -> Icons.Rounded.WaterDrop; "Surf" -> Icons.Rounded.Waves; else -> Icons.Rounded.Air },
-                    null, Modifier.size(20.dp), tint = mint)
-                Text(label, Modifier.width(58.dp).padding(start = 8.dp))
-                Slider(value, {
-                    prefs.edit().putFloat(label, it).apply()
-                    mix = prefs.readMix()
-                    WindDownService.mix.value = mix
-                }, Modifier.weight(1f))
-                Text("${(value * 100).toInt()}%", Modifier.width(52.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((isRadio, title) in listOf(false to "Nature", true to "Online radio")) {
+                FilterChip(radio == isRadio, {
+                    radio = isRadio
+                    prefs.edit().putBoolean("radio", radio).apply()
+                }, { Text(title) }, enabled = !playing)
             }
+        }
+        if (radio) {
+            OutlinedTextField(station, { station = it.trim(); prefs.edit().putString("station", station).apply() },
+                label = { Text("HTTPS audio stream") }, singleLine = true, enabled = !playing,
+                isError = station.isNotEmpty() && !radioAddress(station), modifier = Modifier.fillMaxWidth())
+            Text("Use a direct stream URL. Playing sends a request to the station and uses data.", color = dim)
+        } else {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((name, preset) in soundPresets) FilterChip(mix == preset, {
+                    prefs.edit().putFloat("Rain", preset.rain).putFloat("Surf", preset.surf).putFloat("Wind", preset.wind).apply()
+                    mix = preset
+                    WindDownService.mix.value = preset
+                }, { Text(name) })
+            }
+            for ((label, value) in listOf("Rain" to mix.rain, "Surf" to mix.surf, "Wind" to mix.wind)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(when (label) { "Rain" -> Icons.Rounded.WaterDrop; "Surf" -> Icons.Rounded.Waves; else -> Icons.Rounded.Air },
+                        null, Modifier.size(20.dp), tint = mint)
+                    Text(label, Modifier.width(58.dp).padding(start = 8.dp))
+                    Slider(value, {
+                        prefs.edit().putFloat(label, it).apply()
+                        mix = prefs.readMix()
+                        WindDownService.mix.value = mix
+                    }, Modifier.weight(1f))
+                    Text("${(value * 100).toInt()}%", Modifier.width(52.dp))
+                }
+            }
+            Text("Binaural tones", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (hz in listOf(0, 2, 4, 8)) FilterChip(difference == hz, {
+                    difference = hz
+                    prefs.edit().putInt("difference", hz).apply()
+                    WindDownService.difference.value = hz
+                }, { Text(if (hz == 0) "Off" else "$hz Hz") })
+            }
+            if (difference > 0) Text("Use stereo headphones at low volume. Left 180 Hz · Right ${180 + difference} Hz", color = dim)
         }
         Text("Timer · $minutes min")
         Slider(minutes.toFloat(), {
@@ -83,7 +110,7 @@ fun WindDown() {
         Button(onClick = {
             val intent = Intent(context, WindDownService::class.java)
             if (playing) context.stopService(intent) else context.startForegroundService(intent)
-        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = playing || mix.audible) {
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = playing || (if (radio) radioAddress(station) else mix.audible || difference > 0)) {
             Text(if (playing) "Stop · %d:%02d".format(remaining / 60, remaining % 60) else "Play sounds")
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

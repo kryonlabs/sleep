@@ -47,3 +47,28 @@ internal class NatureSynth(private val random: Random = Random.Default) {
         }
     }
 }
+
+/** Interleaved stereo. Both oscillators retain phase across block and frequency changes. */
+internal class StereoTones {
+    private var left = 0.0
+    private var right = 0.0
+    private var volume = 0.0
+    fun mix(mono: ShortArray, stereo: ShortArray, difference: Int, gain: Float) {
+        require(stereo.size == mono.size * 2 && difference in 0..12)
+        val cycle = 2 * PI
+        val target = if (difference == 0) 0.0 else 1400.0 * gain
+        for (i in mono.indices) {
+            volume += (target - volume) * .002
+            stereo[i * 2] = (mono[i] + volume * sin(left)).toInt().coerceIn(-32768,32767).toShort()
+            stereo[i * 2 + 1] = (mono[i] + volume * sin(right)).toInt().coerceIn(-32768,32767).toShort()
+            left = (left + cycle * 180 / mixRate) % cycle
+            right = (right + cycle * (180 + difference) / mixRate) % cycle
+        }
+    }
+}
+
+internal fun radioAddress(value: String): Boolean = runCatching {
+    val uri = java.net.URI(value)
+    uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.fragment == null &&
+        (uri.port == -1 || uri.port in 1..65535)
+}.getOrDefault(false)

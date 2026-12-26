@@ -36,4 +36,29 @@ class NatureMixTest {
         assertEquals(Breath(false, 3, .5f), breathAt(7000))
         assertEquals(breathAt(0), breathAt(10000))
     }
+
+    @Test fun stereoBeatFrequencyAndMute() {
+        val mono = ShortArray(mixRate)
+        val stereo = ShortArray(mixRate * 2)
+        val tones = StereoTones()
+        tones.mix(mono, stereo, 0, 1f)
+        assertTrue(stereo.all { it.toInt() == 0 })
+        for (difference in listOf(2, 4, 8)) {
+            tones.mix(mono, stereo, difference, 1f)
+            fun frequency(channel: Int) = (1 until mixRate).count { i ->
+                stereo[i * 2 + channel] > 0 && stereo[i * 2 + channel - 2] <= 0
+            }
+            assertEquals(180, frequency(0))
+            assertEquals(180 + difference, frequency(1))
+        }
+        tones.mix(mono, stereo, 0, 1f)
+        assertTrue(stereo.takeLast(1024).all { it.toInt() == 0 })
+    }
+
+    @Test fun radioRequiresHttpsWithHostAndNoEmbeddedCredentials() {
+        assertTrue(radioAddress("https://radio.example.org:8443/live.mp3?station=sleep"))
+        for (url in listOf("", "http://radio.example.org/", "file:///data", "https:///missing", "https://user:pass@radio.example.org")) {
+            assertFalse(radioAddress(url))
+        }
+    }
 }
