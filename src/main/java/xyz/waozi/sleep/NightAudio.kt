@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +60,7 @@ fun AudioMonitoringSettings(tracking: Boolean) {
     }
 }
 
+private val candidateTime = DateTimeFormatter.ofPattern("HH:mm:ss.S")
 private val soundTime = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 @Composable
@@ -75,11 +77,36 @@ fun NightAudio(night: Night) {
         var confirm by remember { mutableStateOf(false) }
         var revision by remember { mutableIntStateOf(0) }
         var page by remember { mutableIntStateOf(0) }
+        var analyze by rememberSaveable { mutableStateOf(false) }
+        var onlyMatches by rememberSaveable { mutableStateOf(false) }
+        val findings = remember { mutableStateMapOf<File, List<SnoreCandidate>?>() }
         val scope = rememberCoroutineScope()
         fun stop() {
             player?.release()
             player = null
             playing = null
+        }
+        fun play(file: File, offsetMs: Long = 0L) {
+            stop()
+            error = null
+            try {
+                val mp = MediaPlayer()
+                player = mp
+                playing = file
+                mp.setOnCompletionListener { if (player === it) stop() }
+                mp.setOnErrorListener { failed, _, _ ->
+                    if (player === failed) { stop(); error = "Could not play clip." }
+                    true
+                }
+                mp.setOnPreparedListener {
+                    if (player === it) {
+                        if (offsetMs > 0) it.seekTo(offsetMs, MediaPlayer.SEEK_CLOSEST)
+                        it.start()
+                    }
+                }
+                mp.setDataSource(file.path)
+                mp.prepareAsync()
+            } catch (_: Exception) { stop(); error = "Could not play clip." }
         }
         LifecycleStartEffect(dir) { onStopOrDispose { stop() } }
         LaunchedEffect(revision) {
@@ -88,8 +115,23 @@ fun NightAudio(night: Night) {
                 val data = withContext(Dispatchers.IO) { dir.levels() to dir.clips() }
                 levels = data.first
                 clips = data.second
-                page = minOf(page, (clips.size - 1).coerceAtLeast(0) / 5)
+                for (removed in findings.keys - clips.toSet()) findings.remove(removed)
+                if (clips.isEmpty()) {
+                    analyze = false
+                    onlyMatches = false
+                }
             } catch (_: java.io.IOException) { error = "Could not read sound history." }
+        }
+        LaunchedEffect(analyze, clips) {
+            if (analyze) {
+                for (file in clips) {
+                    if (file in findings) continue
+                    val events = withContext(Dispatchers.IO) {
+                        try { file.snoreCandidates() } catch (_: java.io.IOException) { null }
+                    }
+                    if (file in clips) findings[file] = events
+                }
+            } else findings.clear()
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (levels.isNotEmpty() || clips.isNotEmpty()) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -110,29 +152,35 @@ fun NightAudio(night: Night) {
                 Text("−96 to 0 dBFS · microphone level, not room decibels", style = MaterialTheme.typography.bodySmall)
             }
             Text("${clips.size} noise clips")
-            for (file in clips.drop(page * 5).take(5)) {
+            if (clips.isNotEmpty()) {
+                TextButton({
+                    stop()
+                    analyze = !analyze
+                    onlyMatches = false
+                    page = 0
+                }) { Text(if (analyze) "Clear snore review" else "Find possible snores") }
+                Text("Checks saved clips on this device for brief, low-pitched vibrations. Other sounds can match. This cannot diagnose a sleep condition.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (analyze) {
+                val matches = findings.values.sumOf { it?.size ?: 0 }
+                val failed = findings.values.count { it == null }
+                Text("$matches possible snores · ${findings.size - failed} of ${clips.size} clips checked")
+                if (failed > 0) Text("Could not read $failed clips.", color = MaterialTheme.colorScheme.error)
+                if (matches > 0 || onlyMatches) FilterChip(onlyMatches, {
+                    stop()
+                    page = 0
+                    onlyMatches = !onlyMatches
+                }, { Text("Matching clips only") })
+            }
+            val visible = if (onlyMatches) clips.filter { !findings[it].isNullOrEmpty() } else clips
+            val currentPage = minOf(page, (visible.size - 1).coerceAtLeast(0) / 5)
+            for (file in visible.drop(currentPage * 5).take(5)) {
                 val stamp = file.nameWithoutExtension.toLongOrNull() ?: continue
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(clock(stamp).format(soundTime), Modifier.weight(1f))
                     TextButton(onClick = {
-                        val wasPlaying = playing == file
-                        stop()
-                        if (!wasPlaying) {
-                            error = null
-                            try {
-                                val mp = MediaPlayer()
-                                player = mp
-                                playing = file
-                                mp.setOnCompletionListener { if (player === it) stop() }
-                                mp.setOnErrorListener { failed, _, _ ->
-                                    if (player === failed) { stop(); error = "Could not play clip." }
-                                    true
-                                }
-                                mp.setOnPreparedListener { if (player === it) it.start() }
-                                mp.setDataSource(file.path)
-                                mp.prepareAsync()
-                            } catch (_: Exception) { stop(); error = "Could not play clip." }
-                        }
+                        if (playing == file) stop() else play(file)
                     }) { Text(if (playing == file) "Stop" else "Play") }
                     TextButton(onClick = {
                         if (playing == file) stop()
@@ -142,10 +190,15 @@ fun NightAudio(night: Night) {
                         }
                     }) { Text("Delete") }
                 }
+                if (analyze) for (event in findings[file].orEmpty()) {
+                    TextButton({ play(file, event.at - stamp) }) {
+                        Text("Play possible snore · ${clock(event.at).format(candidateTime)} · ${event.durationMs} ms")
+                    }
+                }
             }
-            if (clips.size > 5) Row {
-                TextButton({ page-- }, enabled = page > 0) { Text("Previous") }
-                TextButton({ page++ }, enabled = (page + 1) * 5 < clips.size) { Text("Next") }
+            if (visible.size > 5) Row {
+                TextButton({ stop(); page = currentPage - 1 }, enabled = currentPage > 0) { Text("Previous") }
+                TextButton({ stop(); page = currentPage + 1 }, enabled = (currentPage + 1) * 5 < visible.size) { Text("Next") }
             }
             TextButton({ confirm = true }) { Text("Delete night sounds") }
         }
