@@ -8,6 +8,10 @@ import android.os.ParcelUuid
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -131,25 +135,36 @@ fun HeartGraph(night: Night) {
         Text("Couldn’t read this night’s heart rate data.", color = MaterialTheme.colorScheme.error)
         return
     }
+    HeartChart(night, data, "Heart rate")
+}
+
+@Composable
+internal fun HeartChart(night: Night, data: HeartNight, title: String) {
     val points = data.points
     if (points.isEmpty()) return
-    val low = points.minOf { it.bpm }
-    val high = points.maxOf { it.bpm }
-    val average = points.sumOf { it.bpm } / points.size
+    var selected by remember(points) { mutableIntStateOf(-1) }
+    val low = remember(points) { points.minOf { it.bpm } }
+    val high = remember(points) { points.maxOf { it.bpm } }
+    val average = remember(points) { points.sumOf { it.bpm.toLong() } / points.size }
     val duration = ((night.end.takeIf { it > 0 } ?: now()) - night.start).coerceAtLeast(1)
     val ink = MaterialTheme.colorScheme.onTertiaryContainer
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Favorite, null, Modifier.size(18.dp))
-                Text("Heart rate", style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium)
             }
             Text("$average bpm average", style = MaterialTheme.typography.headlineSmall)
             Text("$low–$high bpm · ${points.size} readings", style = MaterialTheme.typography.labelMedium)
             data.rmssdMs?.let {
                 Text("Nightly RMSSD · %.1f ms".format(it), style = MaterialTheme.typography.bodyMedium)
             }
-            Canvas(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)
+                .pointerInput(points, duration) {
+                    detectTapGestures { tap ->
+                        selected = nearestReading(points, (tap.x / size.width * duration).toLong())
+                    }
+                }) {
                 for (i in 0..2) {
                     val y = size.height * i / 2f
                     drawLine(ink.copy(alpha = .16f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
@@ -164,10 +179,28 @@ fun HeartGraph(night: Night) {
                     previous = xy
                     last = point.offset
                 }
+                points.getOrNull(selected)?.let { point ->
+                    val x = size.width * point.offset / duration
+                    val y = size.height * (high + 3 - point.bpm) / (high - low + 6)
+                    drawLine(ink.copy(alpha = .5f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                    drawCircle(ink, 4.dp.toPx(), Offset(x, y))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(clock(night.start).toString().take(5), style = MaterialTheme.typography.labelSmall)
                 Text(clock(night.start + duration).toString().take(5), style = MaterialTheme.typography.labelSmall)
+            }
+            if (selected < 0) {
+                TextButton({ selected = 0 }) { Text("Inspect readings") }
+            } else {
+                val point = points[selected]
+                val time = clock(night.start + point.offset).withNano(0).toString()
+                Text("$time · ${point.bpm} bpm", style = MaterialTheme.typography.titleMedium)
+                if (points.size > 1) Slider(
+                    value = selected.toFloat(), onValueChange = { selected = it.toInt() },
+                    valueRange = 0f..points.lastIndex.toFloat(),
+                    modifier = Modifier.semantics { contentDescription = "Heart rate at $time, ${point.bpm} beats per minute" }
+                )
             }
         }
     }

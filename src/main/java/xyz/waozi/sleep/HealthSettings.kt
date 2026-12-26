@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,7 +19,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
 import kotlinx.coroutines.*
 
-private const val disclosure = "Import reads completed sleep times from the last 29 days without sharing your diary. Sync also sends missing sleep times to Health Connect. Overlaps are skipped. Diary can separately read and save reported stages on this device when you ask. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
+private const val disclosure = "Import reads completed sleep times from the last 29 days without sharing your diary. Sync also sends missing sleep times to Health Connect. Overlaps are skipped. Diary can separately read and save reported stages on this device when you ask. You can also view heart rate for one night. These readings stay in memory only while the chart is open. Notes, audio and movement stay private. Other apps with access can read exported times. Removing access stops future transfers and keeps existing copies. Delete copies separately in Diary and Health Connect."
 private const val readDenied = "Allow sleep read access in Health Connect, then import again."
 private const val syncDenied = "Allow both read and write access for sleep in Health Connect, then sync again."
 
@@ -27,7 +29,7 @@ class HealthPrivacyActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
                         Text("Sleep and Health Connect", style = MaterialTheme.typography.titleLarge)
                         Text(disclosure)
                         Button(onClick = { finish() }) { Text("Close") }

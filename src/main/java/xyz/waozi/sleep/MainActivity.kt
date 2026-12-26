@@ -640,6 +640,7 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
         NightDetails(entry)
         HealthStages(entry)
         HeartGraph(entry)
+        HealthHeart(entry)
         Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(

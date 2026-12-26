@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect individual heart rate readings and view a night’s Health Connect readings separately for each source app.
+- Dismiss an alarm by tapping 1 through 9 in order on a shuffled grid.
 - Keep the next sound level intact when monitoring resumes after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
 - Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.
