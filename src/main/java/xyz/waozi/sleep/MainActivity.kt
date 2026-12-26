@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -42,9 +43,9 @@ import kotlinx.coroutines.flow.map
 
 private val night = Color(0xff0e1121)
 private val panel = Color(0xff1c2037)
-private val lilac = Color(0xffc2bcff)
-private val mint = Color(0xff89dfd1)
-private val dim = Color(0xffacb0cb)
+internal val lilac = Color(0xffc2bcff)
+internal val mint = Color(0xff89dfd1)
+internal val dim = Color(0xffacb0cb)
 private val sleepColors =
     darkColorScheme(
         primary = lilac,
@@ -89,7 +90,8 @@ private fun SleepHome() {
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var edit by remember { mutableStateOf<Wake?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val edit = editingId?.let { id -> if (id == 0) Wake(0, 420) else wakes.find { it.id == id } }
     var addingNight by rememberSaveable { mutableStateOf(false) }
     var target by rememberSaveable { mutableStateOf(false) }
     var exact by remember { mutableStateOf(false) }
@@ -122,7 +124,7 @@ private fun SleepHome() {
             scope.launch {
                 try {
                     ctx.change(w)
-                    edit = null
+                    editingId = null
                 } catch (_: SecurityException) {
                     exact = true
                 }
@@ -198,9 +200,7 @@ private fun SleepHome() {
                         CardBox {
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable {
-                                        if (next == null) edit = newWake() else edit = next
-                                    }
+                                    .clickable { editingId = next?.id ?: 0 }
                                     .padding(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -224,7 +224,7 @@ private fun SleepHome() {
                 }
                 1 -> {
                     item {
-                        Button({ edit = newWake() }, Modifier.fillMaxWidth().height(54.dp)) {
+                        Button({ editingId = 0 }, Modifier.fillMaxWidth().height(54.dp)) {
                             Icon(Icons.Rounded.Add, null)
                             Text(" Add alarm")
                         }
@@ -242,7 +242,7 @@ private fun SleepHome() {
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f).clickable { edit = wake }) {
+                                Column(Modifier.weight(1f).clickable { editingId = wake.id }) {
                                     Text(wake.label, color = lilac)
                                     Text(wake.time.format(timeFormat), fontSize = 38.sp)
                                     Text(repeatText(wake), color = dim)
@@ -281,10 +281,10 @@ private fun SleepHome() {
         }
     }
     edit?.let { current ->
-        AlarmEditor(current, wakes.any { it.id == current.id }, { edit = null }, ::save) {
+        AlarmEditor(current, wakes.any { it.id == current.id }, { editingId = null }, ::save) {
             scope.launch {
                 ctx.change(current, true)
-                edit = null
+                editingId = null
             }
         }
     }
@@ -315,7 +315,7 @@ private fun SleepHome() {
             }
         }
     if (target) {
-        var m by remember { mutableIntStateOf(goal) }
+        var m by rememberSaveable { mutableIntStateOf(goal) }
         AlertDialog(
             onDismissRequest = { target = false },
             title = { Text("Sleep goal") },
@@ -345,7 +345,7 @@ private fun SleepHome() {
 }
 
 @Composable
-private fun CardBox(content: @Composable ColumnScope.() -> Unit) {
+internal fun CardBox(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(panel, RoundedCornerShape(24.dp)).padding(20.dp),
         content = content,
@@ -537,7 +537,24 @@ private fun DiaryEntry(entry: Night, store: Store) {
         )
 }
 
-private fun newWake() = Wake(kotlin.random.Random.nextInt(1, Int.MAX_VALUE), 420)
+private val alarmDraft =
+    listSaver<Wake, Any>(
+        save = { w ->
+            listOf(w.id, w.minute, w.days, w.enabled, w.snooze, w.label, w.smart, w.skipUntil)
+        },
+        restore = { values ->
+            Wake(
+                values[0] as Int,
+                values[1] as Int,
+                values[2] as Int,
+                values[3] as Boolean,
+                values[4] as Long,
+                values[5] as String,
+                values[6] as Boolean,
+                values[7] as Long,
+            )
+        },
+    )
 
 private fun repeatText(w: Wake) =
     when (w.days) {
@@ -560,7 +577,7 @@ private fun AlarmEditor(
     save: (Wake) -> Unit,
     remove: () -> Unit,
 ) {
-    var w by remember { mutableStateOf(initial) }
+    var w by rememberSaveable(initial.id, stateSaver = alarmDraft) { mutableStateOf(initial) }
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = close,
@@ -629,6 +646,8 @@ private fun AlarmEditor(
             Button({
                 save(
                     w.copy(
+                        id =
+                            if (w.id == 0) kotlin.random.Random.nextInt(1, Int.MAX_VALUE) else w.id,
                         enabled = true,
                         snooze = 0,
                         skipUntil = 0,
@@ -646,6 +665,13 @@ private fun AlarmEditor(
 class RingingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT == 26) {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             val label by Ringer.ringing.collectAsStateWithLifecycle()

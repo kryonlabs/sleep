@@ -51,6 +51,8 @@ class SleepTest {
         ui.onNodeWithText("Alarms").performClick()
         tap("Add alarm")
         ui.onNode(hasSetTextAction()).performTextReplacement("Morning")
+        ui.activityRule.scenario.recreate()
+        ui.onNode(hasSetTextAction()).assertTextContains("Morning")
         ui.onNodeWithText("Save alarm").performClick()
         val store = ui.activity.app.store
         ui.waitUntil(10000) { runBlocking { store.alarms().first().any { it.label == "Morning" } } }
