@@ -28,6 +28,8 @@ data class Night(
     val end: Long = 0,
     val movement: String = "",
     val note: String = "",
+    @ColumnInfo(defaultValue = "0") val rating: Int = 0,
+    @ColumnInfo(defaultValue = "''") val tags: String = "",
 ) {
     fun minutes(until: Long = now()) =
         ((end.takeIf { it > 0 } ?: until) - start).coerceAtLeast(0) / 60000
@@ -43,7 +45,17 @@ data class Wake(
     val label: String = "Wake up",
     val smart: Boolean = false,
     val skipUntil: Long = 0,
-) {
+    @ColumnInfo(defaultValue = "10") val snoozeMinutes: Int = 10,
+    @ColumnInfo(defaultValue = "-1") val snoozeLimit: Int = -1,
+    @ColumnInfo(defaultValue = "0") val snoozeCount: Int = 0,
+    @ColumnInfo(defaultValue = "20") val windowMinutes: Int = 20,
+    @ColumnInfo(defaultValue = "1") val vibrate: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val fadeSeconds: Int = 0,
+    @ColumnInfo(defaultValue = "0") val challenge: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val tone: String = "",
+) : java.io.Serializable {
+    val canSnooze get() = snoozeLimit < 0 || snoozeCount < snoozeLimit
+
     val time
         get() = LocalTime.of(minute / 60, minute % 60)
 
@@ -51,7 +63,8 @@ data class Wake(
 
     // A snooze may expire before the original smart wake time, even on the previous day.
     fun consumed(due: Long, fired: Long) =
-        copy(enabled = days != 0, snooze = 0, skipUntil = maxOf(skipUntil, due, fired))
+        copy(enabled = days != 0, snooze = 0, skipUntil = maxOf(skipUntil, due, fired),
+            snoozeCount = if (snooze == 0L) 0 else snoozeCount)
 
     fun accepts(due: Long, stamp: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
         if (!enabled || due <= 0 || due > stamp) return false
@@ -60,8 +73,8 @@ data class Wake(
     }
 
     fun snoozed(occurrence: Long, stamp: Long): Wake? {
-        if (occurrence != skipUntil || snooze != 0L) return null
-        return copy(enabled = true, snooze = stamp + 600000)
+        if (!canSnooze || occurrence != skipUntil || snooze != 0L) return null
+        return copy(enabled = true, snooze = stamp + snoozeMinutes * 60000L, snoozeCount = snoozeCount + 1)
     }
 
     fun next(after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
@@ -88,6 +101,28 @@ interface Store {
     @Query("UPDATE Night SET note=:text WHERE start=:start")
     suspend fun note(start: Long, text: String)
 
+    @Query("UPDATE Night SET rating=:rating, tags=:tags WHERE start=:start AND end>0")
+    suspend fun review(start: Long, rating: Int, tags: String)
+
+    @Query("SELECT * FROM Night ORDER BY start DESC") suspend fun records(): List<Night>
+
+    @Transaction
+    suspend fun importNights(entries: List<Night>): Int {
+        val existing = records().sortedBy { it.start }
+        val ordered = entries.sortedBy { it.start }
+        require(ordered.zipWithNext().none { (a, b) -> a.end > b.start }) { "Overlapping backup entries" }
+        var count = 0
+        var i = 0
+        for (entry in ordered) {
+            while (i < existing.size && existing[i].end in 1..entry.start) i++
+            if (i == existing.size || existing[i].start >= entry.end) {
+                save(entry)
+                count++
+            }
+        }
+        return count
+    }
+
     @Query("DELETE FROM Night WHERE start=:start AND end>0") suspend fun remove(start: Long)
 
     @Query("SELECT * FROM Wake ORDER BY minute") fun alarms(): Flow<List<Wake>>
@@ -101,7 +136,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 1)
+@Database(entities = [Night::class, Wake::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

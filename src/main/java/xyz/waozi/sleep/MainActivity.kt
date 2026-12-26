@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -220,6 +219,7 @@ private fun SleepHome() {
                             }
                         }
                     }
+                    item { CardBox { AudioMonitoringSettings(active != null) } }
                     item { Week(history, goal, stamp) }
                 }
                 1 -> {
@@ -246,7 +246,11 @@ private fun SleepHome() {
                                     Text(wake.label, color = lilac)
                                     Text(wake.time.format(timeFormat), fontSize = 38.sp)
                                     Text(repeatText(wake), color = dim)
-                                    if (wake.smart) Text("20 min movement window", color = mint)
+                                    if (wake.smart) Text("${wake.windowMinutes} min movement window", color = mint)
+                                    if (wake.enabled && wake.days != 0 && wake.snooze == 0L)
+                                        TextButton({
+                                            save(wake.copy(skipUntil = if (wake.skipUntil > stamp) 0 else wake.next(stamp)))
+                                        }) { Text(if (wake.skipUntil > stamp) "Undo skip" else "Skip next") }
                                     if (wake.snooze > stamp)
                                         Text(
                                             "Snoozed until ${clock(wake.snooze).format(timeFormat)}",
@@ -478,6 +482,7 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
 @Composable
 private fun DiaryEntry(entry: Night, store: Store) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var note by rememberSaveable(entry.start) { mutableStateOf(entry.note) }
     var deleting by remember { mutableStateOf(false) }
     CardBox {
@@ -516,6 +521,7 @@ private fun DiaryEntry(entry: Night, store: Store) {
                 }
             }
         }
+        NightAudio(entry)
         OutlinedTextField(
             note,
             { note = it },
@@ -536,30 +542,15 @@ private fun DiaryEntry(entry: Night, store: Store) {
             title = { Text("Delete this night?") },
             text = { Text("The recording and note will be removed from this phone.") },
             confirmButton = {
-                TextButton({ scope.launch { store.remove(entry.start) } }) { Text("Delete") }
+                TextButton({ context.app.scope.launch {
+                    SleepAudio.awaitFlush()
+                    if (withContext(Dispatchers.IO) { SleepAudio.delete(context, entry.start) }) store.remove(entry.start)
+                    else android.widget.Toast.makeText(context, "Could not remove sound files. Try again.", android.widget.Toast.LENGTH_LONG).show()
+                } }) { Text("Delete") }
             },
             dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
         )
 }
-
-private val alarmDraft =
-    listSaver<Wake, Any>(
-        save = { w ->
-            listOf(w.id, w.minute, w.days, w.enabled, w.snooze, w.label, w.smart, w.skipUntil)
-        },
-        restore = { values ->
-            Wake(
-                values[0] as Int,
-                values[1] as Int,
-                values[2] as Int,
-                values[3] as Boolean,
-                values[4] as Long,
-                values[5] as String,
-                values[6] as Boolean,
-                values[7] as Long,
-            )
-        },
-    )
 
 private fun repeatText(w: Wake) =
     when (w.days) {
@@ -582,7 +573,7 @@ private fun AlarmEditor(
     save: (Wake) -> Unit,
     remove: () -> Unit,
 ) {
-    var w by rememberSaveable(initial.id, stateSaver = alarmDraft) { mutableStateOf(initial) }
+    var w by rememberSaveable(initial.id) { mutableStateOf(initial) }
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = close,
@@ -647,10 +638,11 @@ private fun AlarmEditor(
                     )
                 }
                 Text(
-                    "While tracking, movement can trigger this alarm up to 20 minutes early.",
+                    "While tracking, movement can trigger this alarm up to ${w.windowMinutes} minutes early.",
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                 )
+                AlarmOptions(w) { w = it }
                 if (exists)
                     TextButton(remove) {
                         Text("Delete alarm", color = MaterialTheme.colorScheme.error)
@@ -666,6 +658,7 @@ private fun AlarmEditor(
                         enabled = true,
                         snooze = 0,
                         skipUntil = 0,
+                        snoozeCount = 0,
                         label = w.label.trim().ifBlank { "Wake up" },
                     )
                 )
@@ -693,7 +686,7 @@ class RingingActivity : ComponentActivity() {
             LaunchedEffect(label) { if (label == null) finish() }
             MaterialTheme(colorScheme = sleepColors) {
                 Column(
-                    Modifier.fillMaxSize().background(night).safeDrawingPadding().padding(32.dp),
+                    Modifier.fillMaxSize().background(night).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -705,20 +698,8 @@ class RingingActivity : ComponentActivity() {
                     )
                     Text(clock(tick()).format(timeFormat), color = Color.White, fontSize = 64.sp)
                     Text(label.orEmpty(), color = lilac, fontSize = 24.sp)
-                    Spacer(Modifier.height(56.dp))
-                    listOf(Ringer.SNOOZE, Ringer.DISMISS).forEach { name ->
-                        Button(
-                            {
-                                startService(
-                                    Intent(this@RingingActivity, Ringer::class.java).setAction(name)
-                                )
-                            },
-                            Modifier.fillMaxWidth().height(60.dp),
-                        ) {
-                            Text(name)
-                        }
-                        Spacer(Modifier.height(16.dp))
-                    }
+                    Spacer(Modifier.height(24.dp))
+                    RingControls()
                 }
             }
         }

@@ -2,6 +2,7 @@ package xyz.waozi.sleep
 
 import android.app.*
 import android.content.*
+import android.content.pm.ServiceInfo
 import android.hardware.*
 import android.media.*
 import android.os.*
@@ -79,6 +80,7 @@ private suspend fun Context.ring(w: Wake, due: Long) = withContext(NonCancellabl
             .putExtra("id", w.id)
             .putExtra("label", w.label)
             .putExtra("occurrence", next.skipUntil)
+            .putExtra("wake", next)
     )
     app.store.save(next)
     schedule(next)
@@ -112,10 +114,13 @@ private fun Service.action(title: String): Notification.Action =
 class Ringer : Service() {
     companion object {
         val ringing = MutableStateFlow<String?>(null)
-        const val SNOOZE = "Snooze 10 min"
+        const val SNOOZE = "Snooze"
+        val controls = MutableStateFlow<Wake?>(null)
+        val problem = MutableStateFlow(0 to 0)
         const val DISMISS = "Dismiss"
     }
 
+    private var fade: Job? = null
     private var player: MediaPlayer? = null
     private var current = -1
     private var occurrence = 0L
@@ -125,6 +130,14 @@ class Ringer : Service() {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         if (intent.action == DISMISS || intent.action == SNOOZE) {
+            val wake = controls.value ?: run { stopSelf(); return START_NOT_STICKY }
+            val (a, b) = problem.value
+            if (intent.action == DISMISS && wake.challenge && intent.getIntExtra("answer", -1) != a + b)
+                return START_NOT_STICKY
+            if (intent.action == SNOOZE && (!wake.canSnooze || !allowed())) {
+                Toast.makeText(this, "Snooze unavailable", Toast.LENGTH_LONG).show()
+                return START_NOT_STICKY
+            }
             val id = current
             val token = occurrence
             val stamp = now()
@@ -151,7 +164,11 @@ class Ringer : Service() {
         }
         occurrence = intent.getLongExtra("occurrence", 0)
         current = intent.getIntExtra("id", -1)
-        val label = intent.getStringExtra("label") ?: "Wake up"
+        @Suppress("DEPRECATION")
+        val wake = intent.getSerializableExtra("wake") as Wake
+        controls.value = wake
+        problem.value = (12..69).random() to (11..29).random()
+        val label = wake.label
         val open =
             PendingIntent.getActivity(this, 1, Intent(this, RingingActivity::class.java), FLAGS)
         startForeground(
@@ -159,15 +176,19 @@ class Ringer : Service() {
             notice(true)
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setContentTitle(label)
-                .setContentText("Time to wake up")
+                .setContentText(if (wake.challenge) "Open to solve the wake-up puzzle" else "Time to wake up")
                 .setContentIntent(open)
                 .setFullScreenIntent(open, true)
-                .addAction(action(SNOOZE))
-                .addAction(action(DISMISS))
+                .apply {
+                    if (wake.canSnooze) addAction(action(SNOOZE))
+                    if (!wake.challenge) addAction(action(DISMISS))
+                }
                 .build(),
         )
         ringing.value = label
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 650, 800), 0))
+        fade?.cancel()
+        vibrator.cancel()
+        if (wake.vibrate) vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 650, 800), 0))
         player?.release()
         player =
             MediaPlayer().apply {
@@ -176,7 +197,18 @@ class Ringer : Service() {
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
                 )
                 isLooping = true
-                setOnPreparedListener { it.start() }
+                setOnPreparedListener { media ->
+                    if (wake.fadeSeconds > 0) {
+                        fade = app.scope.launch {
+                            for (step in 1..100) {
+                                val gain = step / 100f
+                                media.setVolume(gain, gain)
+                                delay(wake.fadeSeconds * 10L)
+                            }
+                        }
+                    }
+                    media.start()
+                }
                 setOnErrorListener { _, _, _ ->
                     audioError()
                     true
@@ -184,7 +216,7 @@ class Ringer : Service() {
                 try {
                     setDataSource(
                         applicationContext,
-                        android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI,
+                        if (wake.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI else android.net.Uri.parse(wake.tone),
                     )
                     prepareAsync()
                 } catch (_: Exception) {
@@ -195,10 +227,12 @@ class Ringer : Service() {
     }
 
     private fun audioError() {
-        Toast.makeText(this, "Cannot play the system alarm sound", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Cannot play this alarm tone. Select another tone.", Toast.LENGTH_LONG).show()
     }
 
     override fun onDestroy() {
+        fade?.cancel()
+        controls.value = null
         player?.release()
         vibrator.cancel()
         ringing.value = null
@@ -224,17 +258,21 @@ class Tracker : Service(), SensorEventListener {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(
-            1,
-            notice(false)
-                .setContentTitle("Tracking sleep")
-                .setContentText("Recording phone movement")
-                .setContentIntent(home())
-                .addAction(action(STOP))
-                .build(),
-        )
+        val audio = intent?.action != STOP && SleepAudio.enabled(this)
+        val notification = notice(false)
+            .setContentTitle("Tracking sleep")
+            .setContentText(if (audio) "Recording movement and sleep noises" else "Recording phone movement")
+            .setContentIntent(home())
+            .addAction(action(STOP))
+            .build()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+            val mic = if (audio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            startForeground(1, notification, base or mic)
+        } else startForeground(1, notification)
         if (intent?.action == STOP) {
             ticker?.cancel()
+            SleepAudio.stop()
             scope.launch {
                 val night = session ?: app.store.active()
                 if (night != null) app.store.save(night.copy(end = now(), movement = append(night)))
@@ -265,6 +303,7 @@ class Tracker : Service(), SensorEventListener {
             scope.launch {
                 var night = app.store.active() ?: Night(now()).also { app.store.save(it) }
                 session = night
+                if (audio) SleepAudio.start(applicationContext, night.start)
                 running.value = true
                 while (true) {
                     delay(60000)
@@ -295,7 +334,7 @@ class Tracker : Service(), SensorEventListener {
                 app.store
                     .enabled()
                     .firstOrNull {
-                        it.smart && it.snooze == 0L && it.next(stamp) - stamp in 1..1200000
+                        it.smart && it.snooze == 0L && it.next(stamp) - stamp in 1..(it.windowMinutes * 60000L)
                     }
                     ?.let {
                         val due = it.next(stamp)
@@ -308,6 +347,7 @@ class Tracker : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onDestroy() {
+        SleepAudio.stop()
         scope.cancel()
         running.value = false
         sensors.unregisterListener(this)

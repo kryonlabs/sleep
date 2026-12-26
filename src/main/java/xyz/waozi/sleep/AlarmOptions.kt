@@ -1,0 +1,97 @@
+package xyz.waozi.sleep
+
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+private fun Choices(title: String, current: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
+    Text(title, color = dim)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { n -> FilterChip(n == current, { choose(n) }, { Text(label(n)) }) }
+    }
+}
+
+@Composable
+fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
+    val ctx = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            if (uri != null) update(w.copy(tone = if (RingtoneManager.isDefault(uri)) "" else uri.toString()))
+        }
+    }
+    if (w.smart) Choices("Movement window", w.windowMinutes, listOf(5,10,15,20,30,45), { "$it min" }) {
+        update(w.copy(windowMinutes = it))
+    }
+    val tone = remember(w.tone) {
+        if (w.tone.isEmpty()) "System alarm" else runCatching {
+            RingtoneManager.getRingtone(ctx, Uri.parse(w.tone))?.getTitle(ctx)
+        }.getOrNull() ?: "Unavailable · select another"
+    }
+    OutlinedButton({
+        picker.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, if (w.tone.isEmpty())
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) else Uri.parse(w.tone))
+        })
+    }) { Text("Sound · $tone") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Vibrate", Modifier.weight(1f)); Switch(w.vibrate, { update(w.copy(vibrate = it)) })
+    }
+    Choices("Gradual volume", w.fadeSeconds, listOf(0,15,30,60,120), { if (it == 0) "Off" else "${it}s" }) {
+        update(w.copy(fadeSeconds = it))
+    }
+    Choices("Snooze limit", w.snoozeLimit, listOf(-1,0,1,2,3,5), { when(it) { -1 -> "Unlimited"; 0 -> "Off"; else -> "$it" } }) {
+        update(w.copy(snoozeLimit = it))
+    }
+    if (w.snoozeLimit != 0) Choices("Snooze length", w.snoozeMinutes, listOf(1,3,5,10,15,20,30), { "$it min" }) {
+        update(w.copy(snoozeMinutes = it))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Solve a sum to dismiss", Modifier.weight(1f))
+        Switch(w.challenge, { update(w.copy(challenge = it)) })
+    }
+}
+
+@Composable
+fun RingControls() {
+    val ctx = LocalContext.current
+    val wake by Ringer.controls.collectAsStateWithLifecycle()
+    val w = wake ?: return
+    val problem by Ringer.problem.collectAsStateWithLifecycle()
+    var answer by rememberSaveable(problem) { mutableStateOf("") }
+    fun send(action: String) {
+        ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", answer.toIntOrNull() ?: -1))
+    }
+    if (w.canSnooze) {
+        Button({ send(Ringer.SNOOZE) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Snooze ${w.snoozeMinutes} min") }
+        Spacer(Modifier.height(12.dp))
+    }
+    if (w.challenge) {
+        OutlinedTextField(answer, { answer = it.filter(Char::isDigit).take(3) },
+            label = { Text("${problem.first} + ${problem.second} = ?") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        Spacer(Modifier.height(12.dp))
+    }
+    Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
+        enabled = !w.challenge || answer.toIntOrNull() == problem.first + problem.second) { Text("Dismiss") }
+}
