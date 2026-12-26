@@ -14,9 +14,13 @@ cleanup() {
     adb_moto uninstall "$package.test" || true
     adb_moto uninstall "$package"
 }
+# Keep both APKs stable while adb streams them to the device.
+exec 8>"$HOME/.cache/harmony/sleep-gradle.lock"
+flock -w 600 8
 adb_moto install -t build/outputs/apk/debug/Sleep-debug.apk
 trap cleanup EXIT
 adb_moto install -t build/outputs/apk/androidTest/debug/Sleep-debug-androidTest.apk
+flock -u 8
 result=$(adb_moto shell am instrument -w "$@" "$package.test/androidx.test.runner.AndroidJUnitRunner")
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Eq '^OK \([1-9][0-9]* tests?\)'

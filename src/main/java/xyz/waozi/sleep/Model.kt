@@ -103,6 +103,10 @@ data class Wake(
 
 @Dao
 interface Store {
+    @Query("SELECT * FROM Dream ORDER BY stamp DESC") fun dreams(): Flow<List<Dream>>
+    @Upsert suspend fun save(dream: Dream)
+    @Delete suspend fun remove(dream: Dream)
+
     @Query("SELECT * FROM Night ORDER BY start DESC") fun nights(): Flow<List<Night>>
 
     @Query("SELECT * FROM Night ORDER BY start DESC LIMIT 1") suspend fun latest(): Night?
@@ -156,7 +160,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 6, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)])
+@Database(entities = [Night::class, Wake::class, Dream::class], version = 7, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

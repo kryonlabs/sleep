@@ -126,6 +126,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
     var suggested by rememberSaveable { mutableStateOf<Wake?>(null) }
     val edit = editingId?.let { id -> if (id == 0) suggested ?: Wake(0, 420) else wakes.find { it.id == id } }
+    var dreams by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var addingNight by rememberSaveable { mutableStateOf(false) }
@@ -241,6 +242,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             color = dim,
                         )
                         Text(tabs[page].first, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (page == 2) IconButton({ dreams = true }) {
+                        Icon(Icons.Rounded.Cloud, "Dream diary")
                     }
                     if (page == 2) IconButton({ searching = !searching; query = "" }) {
                         Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search diary")
@@ -440,6 +444,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
             }
         }
     }
+    if (dreams) DreamDiary(store) { dreams = false }
     edit?.let { current ->
         AlarmEditor(current, wakes.any { it.id == current.id }, { editingId = null }, ::save) {
             scope.launch {

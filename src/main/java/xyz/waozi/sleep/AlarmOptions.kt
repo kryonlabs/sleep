@@ -77,12 +77,13 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.challenge) {
         val kind = w.puzzle.substringBefore(':')
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs")) {
+            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano", "Flags", "Pairs", "Dream diary")) {
                 FilterChip(kind == mode, { if (kind != mode) update(w.copy(puzzle = mode)) }, { Text(mode) }, enabled = ctx.canScan(mode) && sensorKind(mode)?.let {
                     ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(it) != null
                 } != false)
             }
         }
+        if (kind == "Dream diary") Text("Write at least 10 letters or digits to dismiss. The entry is saved in your local dream diary.", color = dim)
         if (kind == "QR" || kind == "NFC") {
             Text("Keep the original ${if (kind == "QR") "QR code" else "NFC tag"} available. You must scan it again to dismiss. Only a fingerprint is saved.", color = dim)
             if (w.puzzle == kind) ScanChallenge(kind, "") { update(w.copy(puzzle = "$kind:$it")) }
@@ -111,6 +112,9 @@ fun RingControls() {
         when (val kind = w.puzzle.substringBefore(':')) {
             "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
                 else Text("Completed", color = mint)
+            "Dream diary" -> OutlinedTextField(answer, { if (it.length <= 4000) answer = it },
+                label = { Text("What do you remember?") }, maxLines = 4,
+                supportingText = { Text("Save to dream diary · ${answer.count(Char::isLetterOrDigit)} of 10 letters or digits") })
             "Flags" -> FlagsChallenge(sequence) { answer = sequence }
             "Pairs" -> PairsChallenge(sequence) { answer = sequence }
             "Maze" -> MazeChallenge(sequence) { answer = sequence }
@@ -132,6 +136,7 @@ fun RingControls() {
     }
     Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
         enabled = !w.challenge || (if (w.puzzle == "Math") answer.toIntOrNull() == problem.first + problem.second
+            else if (w.puzzle == "Dream diary") validDream(answer)
             else answer.isNotEmpty() && answer == sequence)) { Text("Dismiss") }
 }
 

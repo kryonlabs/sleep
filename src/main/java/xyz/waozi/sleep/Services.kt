@@ -159,9 +159,15 @@ class Ringer : Service() {
             val wake = controls.value ?: run { stopSelf(); return START_NOT_STICKY }
             val (a, b) = problem.value
             if (intent.action == DISMISS && wake.challenge) {
+                val response = intent.getStringExtra("sequence").orEmpty()
                 val correct = if (wake.puzzle == "Math") intent.getIntExtra("answer", -1) == a + b
-                    else sequence.value.isNotEmpty() && intent.getStringExtra("sequence") == sequence.value
+                    else if (wake.puzzle == "Dream diary") validDream(response)
+                    else sequence.value.isNotEmpty() && response == sequence.value
                 if (!correct) return START_NOT_STICKY
+                if (wake.puzzle == "Dream diary") {
+                    val dream = Dream(now(), response.trim())
+                    app.scope.launch { app.store.save(dream) }
+                }
             }
             if (intent.action == SNOOZE && (!wake.canSnooze || !allowed())) {
                 Toast.makeText(this, "Snooze unavailable", Toast.LENGTH_LONG).show()
