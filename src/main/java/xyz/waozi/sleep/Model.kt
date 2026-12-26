@@ -32,6 +32,7 @@ data class Night(
     @ColumnInfo(defaultValue = "''") val tags: String = "",
     @ColumnInfo(defaultValue = "0") val sonar: Boolean = false,
     @ColumnInfo(defaultValue = "''") val importedStages: String = "",
+    @ColumnInfo(defaultValue = "''") val importedHeart: String = "",
 ) {
     fun minutes(until: Long = now()) =
         ((end.takeIf { it > 0 } ?: until) - start).coerceAtLeast(0) / 60000
@@ -141,13 +142,16 @@ interface Store {
         return count
     }
 
-    @Query("""UPDATE Night SET start=:start, end=:end, importedStages='' WHERE start=:old AND end>0 AND movement=''
+    @Query("""UPDATE Night SET start=:start, end=:end, importedStages='', importedHeart='' WHERE start=:old AND end>0 AND movement=''
         AND :start < :end AND NOT EXISTS (SELECT 1 FROM Night WHERE start != :old
         AND start < :end AND (end=0 OR end > :start))""")
     suspend fun retime(old: Long, start: Long, end: Long): Int
 
     @Query("UPDATE Night SET importedStages='' WHERE start=:start AND end=:end")
     suspend fun clearImportedStages(start: Long, end: Long)
+
+    @Query("UPDATE Night SET importedHeart='' WHERE start=:start AND end=:end")
+    suspend fun clearImportedHeart(start: Long, end: Long)
 
     @Query("DELETE FROM Night WHERE start=:start AND end>0") suspend fun remove(start: Long)
 
@@ -164,7 +168,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class, Dream::class], version = 8, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8)])
+@Database(entities = [Night::class, Wake::class, Dream::class], version = 9, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

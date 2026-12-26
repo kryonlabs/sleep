@@ -179,7 +179,7 @@ fun HeartGraph(night: Night) {
         Text("Couldn’t read this night’s heart rate data.", color = MaterialTheme.colorScheme.error)
         return
     }
-    HeartChart(night, data, "Heart rate")
+    HeartChart(night, data, "Bluetooth heart rate")
 }
 
 @Composable

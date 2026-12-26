@@ -141,7 +141,7 @@ fun DiaryFiles(history: List<Night>) {
         }
         HorizontalDivider()
         TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV or ZIP") }
-        Text("Imports times, comments, tags, whole-star ratings and paired sleep stages. Stages stay on this device. Sensor traces and audio are excluded.", color = dim)
+        Text("Imports times, comments, tags, whole-star ratings, paired sleep stages and heart rate. Stages and heart rate stay on this device and are excluded from backups. Audio is excluded.", color = dim)
         TextButton({ plees.launch(arrayOf("*/*")) }) { Text("Import Plees Tracker CSV") }
         Text("Turn off Pretty backup in Plees. Imports times, ratings and comments. Wake counts appear in notes.", color = dim)
         if (result.isNotEmpty()) Text(result, color = mint)

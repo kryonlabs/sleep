@@ -74,11 +74,39 @@ class SleepCsvTest {
         assertEquals(night, readSleepExport(bytes.toByteArray().inputStream(), start + 86400000).single())
     }
 
+    @Test fun heartEventsStaySeparateFromStagesAndNeverSupplyBeatIntervals() {
+        val end = parse("$header\n$row").single().end
+        val csv = withEvents("HR-${end-1}-300.0", "HR-$start-61.5", "HR-$start-62",
+            "HR-${start+1}-80", "HR-${start+1}-81", "HR-${start+1}-80",
+            "HR-${start-1}-60", "HR-$end-64", "HR-${start+2}-1.0",
+            "DEEP_START-$start", "DEEP_END-${start+10000}")
+        val night = parse(csv).single()
+        assertTrue(night.importedStages.isNotEmpty())
+        val heart = heartNight(night.importedHeart.lineSequence(), end - start)
+        assertEquals(listOf(HeartPoint(0, 62), HeartPoint(2, 1), HeartPoint(end-start-1, 300)), heart.points)
+        assertNull(heart.rmssdMs)
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("sleep-export.csv"))
+            zip.write(csv.toByteArray())
+        }
+        assertEquals(night, readSleepExport(bytes.toByteArray().inputStream(), start + 86400000).single())
+    }
+
+    @Test fun ignoresInvalidHeartValuesOtherLabelsAndNonEventColumns() {
+        val csv = withEvents("HR-$start", "HR-$start-NaN", "HR-$start-Infinity", "HR-$start--62",
+            "HR-$start-0", "HR-$start-300.1", "HR-$start-70-1", "HR-bad-70", "HRV-$start-65",
+            "RR-$start-80", "HR-999999999999999999999-60").replace("0.25", "HR-$start-72")
+        assertEquals("", parse(csv).single().importedHeart)
+    }
+
     @Test fun resetsEventColumnsAndRejectsTruncatedRows() {
-        val csv = withEvents("REM_START-$start", "REM_END-${start+60000}")
+        val csv = withEvents("REM_START-$start", "REM_END-${start+60000}", "HR-$start-70.0")
         val rows = parse(csv + "$header\n$row")
         assertTrue(rows.first().importedStages.isNotEmpty())
         assertEquals("", rows.last().importedStages)
+        assertEquals("0,70", rows.first().importedHeart)
+        assertEquals("", rows.last().importedHeart)
         assertTrue(runCatching { parse(csv.substringBeforeLast(',')) }.isFailure)
     }
 }

@@ -648,6 +648,15 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
         NightDetails(entry)
         HealthStages(entry)
         HeartGraph(entry)
+        if (entry.importedHeart.isNotEmpty()) {
+            val heart = remember(entry.importedHeart, entry.start, entry.end) {
+                heartNight(entry.importedHeart.lineSequence(), entry.end - entry.start)
+            }
+            HeartChart(entry, heart, "Sleep as Android heart rate")
+            TextButton({ context.app.scope.launch { store.clearImportedHeart(entry.start, entry.end) } }) {
+                Text("Remove imported heart rate")
+            }
+        }
         HealthHeart(entry)
         Review(entry, store)
         NightAudio(entry)
@@ -905,7 +914,7 @@ private fun ManualNight(nights: List<Night>, goal: Int, original: Night?, close:
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                 else Text(duration((end - start) / 60000), color = mint)
                 if (changed && original != null) {
-                    Text("Changing the times removes saved sleep stages for this night.", color = dim)
+                    Text("Changing the times removes saved sleep stages and imported heart rate for this night.", color = dim)
                 }
             }
         },

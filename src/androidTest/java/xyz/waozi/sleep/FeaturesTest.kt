@@ -24,7 +24,8 @@ class FeaturesTest {
             val store = db.store()
             val original = Night(1000, 2000, "AZ", "Dream\n🌙", 4, "#travel", sonar = true)
             val output = ByteArrayOutputStream()
-            writeDiary(output, listOf(original, Night(3000, 4000), Night(5000)))
+            writeDiary(output, listOf(original.copy(importedHeart = "230,73"), Night(3000, 4000), Night(5000)))
+            assertFalse(output.toString("UTF-8").contains("230,73"))
             val restored = readDiary(ByteArrayInputStream(output.toByteArray()))
             assertEquals(original, restored.first())
             val existing = Night(3500, 4500, note = "keep")
@@ -41,20 +42,62 @@ class FeaturesTest {
         } finally { db.close() }
     }
 
-    @Test fun importedStagesFollowOnlyNewNights() = runBlocking {
+    @Test fun importedHeartAndStagesCanBeDeletedIndependently() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ui.activity, SleepDb::class.java).build()
         try {
             val store = db.store()
-            val night = Night(1000, 2000, importedStages = "1000,1500,4")
+            val night = Night(1000, 2000, note = "keep", importedStages = "1000,1500,4", importedHeart = "200,62")
             assertEquals(1, store.importNights(listOf(night)))
-            assertEquals(0, store.importNights(listOf(night.copy(importedStages = ""))))
+            assertEquals(0, store.importNights(listOf(Night(1000, 2000))))
+            assertEquals(0, store.importNights(listOf(Night(1500, 2500, importedHeart = "100,75"))))
+            store.clearImportedHeart(1000, 2500)
+            store.clearImportedHeart(500, 2000)
             assertEquals(night, store.records().single())
+            store.clearImportedHeart(1000, 2000)
+            assertEquals(night.copy(importedHeart = ""), store.records().single())
+            store.save(night)
             store.clearImportedStages(1000, 2000)
             assertEquals(night.copy(importedStages = ""), store.records().single())
-            store.save(night)
-            assertEquals(1, store.retime(1000, 800, 1800))
-            assertEquals("", store.records().single().importedStages)
+            store.remove(1000)
+            assertTrue(store.records().isEmpty())
         } finally { db.close() }
+    }
+
+    @Test fun onlySuccessfulRetimeClearsImportedHeartAndStages() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ui.activity, SleepDb::class.java).build()
+        try {
+            val store = db.store()
+            val night = Night(1000, 2000, note = "keep", importedStages = "1000,1500,4", importedHeart = "200,62")
+            val next = Night(2000, 3000, importedHeart = "200,65")
+            store.importNights(listOf(night, next))
+            assertEquals(0, store.retime(1000, 800, 2100))
+            assertEquals(listOf(next, night), store.records())
+            assertEquals(1, store.retime(1000, 800, 1800))
+            assertEquals(listOf(next, Night(800, 1800, note = "keep")), store.records())
+        } finally { db.close() }
+    }
+
+    @Test fun upgradeV8PreservesStagesAndStartsWithEmptyHeart() = runBlocking {
+        val ctx = ui.activity
+        val name = "upgrade-v8-test.db"
+        try {
+            ctx.openOrCreateDatabase(name, 0, null).use { db ->
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `Night` (`start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `movement` TEXT NOT NULL, `note` TEXT NOT NULL, `rating` INTEGER NOT NULL DEFAULT 0, `tags` TEXT NOT NULL DEFAULT '', `sonar` INTEGER NOT NULL DEFAULT 0, `importedStages` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`start`))""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `Wake` (`id` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `days` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `snooze` INTEGER NOT NULL, `label` TEXT NOT NULL, `smart` INTEGER NOT NULL, `skipUntil` INTEGER NOT NULL, `snoozeMinutes` INTEGER NOT NULL DEFAULT 10, `snoozeLimit` INTEGER NOT NULL DEFAULT -1, `snoozeCount` INTEGER NOT NULL DEFAULT 0, `windowMinutes` INTEGER NOT NULL DEFAULT 20, `vibrate` INTEGER NOT NULL DEFAULT 1, `fadeSeconds` INTEGER NOT NULL DEFAULT 0, `challenge` INTEGER NOT NULL DEFAULT 0, `tone` TEXT NOT NULL DEFAULT '', `puzzle` TEXT NOT NULL DEFAULT 'Math', `checkMinutes` INTEGER NOT NULL DEFAULT 0, `checkAt` INTEGER NOT NULL DEFAULT 0, `fixedAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `Dream` (`stamp` INTEGER NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`stamp`))""")
+                db.execSQL("INSERT INTO Night VALUES (1000, 2000, '', 'keep', 4, '#travel', 1, '1000,1500,4')")
+                db.version = 8
+            }
+            val db = Room.databaseBuilder(ctx, SleepDb::class.java, name).build()
+            try {
+                val original = Night(1000, 2000, note = "keep", rating = 4, tags = "#travel", sonar = true,
+                    importedStages = "1000,1500,4")
+                assertEquals(original, db.store().records().single())
+                val updated = original.copy(importedHeart = "200,62")
+                db.store().save(updated)
+                assertEquals(updated, db.store().records().single())
+            } finally { db.close() }
+        } finally { ctx.deleteDatabase(name) }
     }
 
     @Test fun upgradeExistingAlarmsAndDiary() = runBlocking {

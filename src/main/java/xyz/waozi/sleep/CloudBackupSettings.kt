@@ -63,7 +63,7 @@ fun CloudBackupSettings() {
     val pick = rememberLauncherForActivityResult(PickSnapshot()) { restore = it }
     CardBox {
         Text("Daily diary backups", style = MaterialTheme.typography.titleMedium)
-        Text("Choose a private folder in Android Files. A cloud provider may upload or share these unencrypted files. Each copy includes completed nights, movement, sonar setting, notes, ratings and tags. Audio and saved stages stay on this phone.")
+        Text("Choose a private folder in Android Files. A cloud provider may upload or share these unencrypted files. Each copy includes completed nights, movement, sonar setting, notes, ratings and tags. Audio, heart rate and saved stages stay on this phone.")
         Text("Sleep keeps folder access and creates a new file now and about once a day. Android may delay backups. Turning off releases access and keeps all files.")
         val folder = tree
         if (folder == null) {

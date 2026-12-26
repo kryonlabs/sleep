@@ -72,6 +72,24 @@ private fun importedStages(night: Night, events: List<String>): String {
     return encodeStages(stageTimeline(night, spans))
 }
 
+private val hrEvent = Regex("""HR-([0-9]+)-([0-9]+(?:\.[0-9]+)?)""")
+
+private fun importedHeart(night: Night, events: List<String>): String {
+    val readings = HeartSources(night)
+    for (event in events) {
+        val match = hrEvent.matchEntire(event) ?: continue
+        val time = match.groupValues[1].toLongOrNull() ?: continue
+        val bpm = match.groupValues[2].toDoubleOrNull() ?: continue
+        if (bpm in 1.0..300.0) readings.add("Sleep as Android", time, bpm.roundToInt().toLong())
+    }
+    // Only offset and BPM. HR events contain no beat intervals.
+    val points = readings.charts()["Sleep as Android"].orEmpty()
+    return points.joinToString("\n") { "${it.offset},${it.bpm}" }.also {
+        // Keep a single imported row within Android's SQLite cursor window.
+        require(it.length <= 1_000_000)
+    }
+}
+
 internal fun readSleepCsv(input: InputStream, stamp: Long = now()): List<Night> =
     input.bufferedReader().use { reader ->
         val rows = mutableListOf<Night>()
@@ -110,7 +128,10 @@ internal fun readSleepCsv(input: InputStream, stamp: Long = now()): List<Night> 
                 val night = Night(start, end, note = note, rating = rating.roundToInt(), tags = tags)
                 val events = values.asSequence().filterIndexed { index, _ -> index in eventIndices }.toList()
                 require(events.size == eventIndices.size)
-                rows.add(night.copy(importedStages = importedStages(night, events)))
+                rows.add(night.copy(
+                    importedStages = importedStages(night, events),
+                    importedHeart = importedHeart(night, events),
+                ))
                 expectingRecord = false
             }
         }
