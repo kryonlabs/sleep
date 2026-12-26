@@ -102,6 +102,8 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
         if (kind !in listOf("QR", "NFC") || w.puzzle.substringAfter(':', "").isNotEmpty()) {
             ChallengePractice(w.puzzle)
         }
+        if (kind == "Typed math") Text("Solve both operations and type the final result.", color = dim)
+        if (kind == "Emoji memory") Text("Study the grid, hide the emoji, then find three by position. A mistake restarts the round.", color = dim)
         if (kind == "Numbers") Text("Tap 1 through 9 in order on a shuffled grid. A wrong tap restarts the count.", color = dim)
         if (kind == "Dream diary") Text("Write at least 10 letters or digits to dismiss. The entry is saved in your local dream diary.", color = dim)
         if (kind == "QR" || kind == "NFC") {
@@ -172,6 +174,8 @@ private fun ChallengeContent(
     practice: Boolean = false, change: (String) -> Unit
 ) {
     when (val kind = puzzle.substringBefore(':')) {
+        "Typed math" -> sequence.toIntOrNull()?.let { TypedMathChallenge(it, answer, change) }
+        "Emoji memory" -> sequence.toIntOrNull()?.let { EmojiMemoryChallenge(it, answer, change) }
         "Odd one out" -> OddChallenge(sequence, answer, change)
         "Numbers" -> NumberChallenge(sequence, answer) { change(it) }
         "Tiles" -> TileChallenge(sequence) { change(sequence) }

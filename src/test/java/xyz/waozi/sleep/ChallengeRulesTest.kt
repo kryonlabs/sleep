@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ChallengeRulesTest {
     @Test fun eachChallengeRejectsBlankAnswersAndAcceptsItsSolution() {
-        val puzzles = listOf("Math", "Numbers", "Odd one out", "Dream diary", "Memory", "Typing", "Shake", "Walk",
+        val puzzles = listOf("Math", "Typed math", "Emoji memory", "Numbers", "Odd one out", "Dream diary", "Memory", "Typing", "Shake", "Walk",
             "Light", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "NFC:tag")
         val displayed = challengeGroups.values.flatten()
         assertEquals(puzzles.size, displayed.size)
@@ -16,6 +16,8 @@ class ChallengeRulesTest {
             assertFalse(puzzle, challengeSolved(puzzle, sum, sequence, ""))
             val answer = when (puzzle) {
                 "Math" -> (sum.first + sum.second).toString()
+                "Typed math" -> equation(sequence.toInt()).result.toString()
+                "Emoji memory" -> emojiSolution(sequence.toInt())
                 "Dream diary" -> "A long walk in the rain"
                 "Odd one out" -> sequence.replace(":", "/taps:")
                 "Numbers" -> ('1'..'9').fold("") { path, digit ->
