@@ -30,6 +30,7 @@ data class Night(
     val note: String = "",
     @ColumnInfo(defaultValue = "0") val rating: Int = 0,
     @ColumnInfo(defaultValue = "''") val tags: String = "",
+    @ColumnInfo(defaultValue = "0") val sonar: Boolean = false,
 ) {
     fun minutes(until: Long = now()) =
         ((end.takeIf { it > 0 } ?: until) - start).coerceAtLeast(0) / 60000
@@ -153,7 +154,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 4, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
+@Database(entities = [Night::class, Wake::class], version = 5, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

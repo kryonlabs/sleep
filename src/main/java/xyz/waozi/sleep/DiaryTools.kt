@@ -70,7 +70,7 @@ internal fun writeDiary(output: OutputStream, entries: List<Night>) {
         writer.appendLine("Sleep diary 1")
         for (n in entries.filter { it.end > it.start }) {
             writer.appendLine(JSONObject().put("start", n.start).put("end", n.end).put("movement", n.movement)
-                .put("note", n.note).put("rating", n.rating).put("tags", n.tags).toString())
+                .put("sonar", n.sonar).put("note", n.note).put("rating", n.rating).put("tags", n.tags).toString())
         }
     }
 }
@@ -84,7 +84,7 @@ internal fun readDiary(input: InputStream): List<Night> = input.bufferedReader()
         require(size <= 16_000_000)
         val item = JSONObject(line)
         Night(item.getLong("start"), item.getLong("end"), item.getString("movement"),
-            item.getString("note"), item.getInt("rating"), item.getString("tags")).also { n ->
+            item.getString("note"), item.getInt("rating"), item.getString("tags"), item.optBoolean("sonar", false)).also { n ->
             require(n.start > 0 && n.end in (n.start + 1)..stamp && n.rating in 0..5 && n.movement.all { it in 'A'..'Z' })
         }
     }.toList()

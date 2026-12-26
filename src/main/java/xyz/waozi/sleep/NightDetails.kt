@@ -33,7 +33,7 @@ fun NightDetails(entry: Night) {
     fun position(i: Int) = if (timed) clock(entry.start + i * 60000L).format(timeFormat) else "Sample ${i + 1}"
     val readout = "${position(cursor)} · movement ${values[cursor] - 'A'}/25"
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Phone movement", style = MaterialTheme.typography.titleMedium)
+        Text(if (entry.sonar) "Sonar movement" else "Phone movement", style = MaterialTheme.typography.titleMedium)
         Text(readout, color = lilac)
         Canvas(Modifier.fillMaxWidth().height(110.dp)
             .pointerInput(values) { detectTapGestures { select(it.x, size.width) } }
@@ -68,7 +68,7 @@ fun NightDetails(entry: Night) {
         Text("Still (0–$quietMax) · ${stats.quiet} samples · ${100L * stats.quiet / values.length}%")
         Text("Restless ($strongMin–25) · ${stats.strong} samples · ${100L * stats.strong / values.length}%")
         if (stats.longestQuiet > 0) Text("Longest still stretch · ${stats.longestQuiet} samples from ${position(stats.quietStart)}")
-        Text(if (timed) "Each sample shows peak phone movement over up to one minute. Movement cannot identify sleep stages."
+        Text(if (timed) "Each sample shows peak movement over up to one minute. Movement cannot identify sleep stages."
             else "Some sample times are unavailable. The chart shows recording order only.",
             color = dim, style = MaterialTheme.typography.bodySmall)
     }

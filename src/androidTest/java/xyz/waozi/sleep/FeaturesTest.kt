@@ -22,7 +22,7 @@ class FeaturesTest {
         val db = Room.inMemoryDatabaseBuilder(ui.activity, SleepDb::class.java).build()
         try {
             val store = db.store()
-            val original = Night(1000, 2000, "AZ", "Dream\n🌙", 4, "#travel")
+            val original = Night(1000, 2000, "AZ", "Dream\n🌙", 4, "#travel", sonar = true)
             val output = ByteArrayOutputStream()
             writeDiary(output, listOf(original, Night(3000, 4000), Night(5000)))
             val restored = readDiary(ByteArrayInputStream(output.toByteArray()))

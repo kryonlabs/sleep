@@ -96,6 +96,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     val wakes by remember { store.alarms() }.collectAsStateWithLifecycle(emptyList())
     val goal by
         remember { ctx.settings.data.map { it[goalKey] ?: 480 } }.collectAsStateWithLifecycle(480)
+    val sonarBusy by Sonar.busy.collectAsStateWithLifecycle()
     val recording by Tracker.running.collectAsStateWithLifecycle()
     val ringing by Ringer.ringing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -231,9 +232,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
             when (page) {
                 0 -> {
                     item {
-                        Sky(active, stamp, goal, recording) {
+                        Sky(active, stamp, goal, recording, sonarBusy) {
                             val service = Intent(ctx, Tracker::class.java)
-                            if (active != null)
+                            if (active != null || sonarBusy)
                                 ctx.startForegroundService(service.setAction(Tracker.STOP))
                             else withNotifications { ctx.startForegroundService(service) }
                         }
@@ -303,7 +304,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             Text("Starts tracking and sets a one-time alarm.", color = dim)
                         }
                     }
-                    item { CardBox { AudioMonitoringSettings(active != null) } }
+                    item { CardBox { AudioMonitoringSettings(active != null || sonarBusy) } }
+                    item { CardBox { SonarSettings(active != null) } }
                     item { Week(history, goal, stamp) }
                 }
                 1 -> {
@@ -439,6 +441,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
             scope.launch {
                 val saved = if (original == null) store.importNights(listOf(entry)) == 1
                     else store.retime(original.start, entry.start, entry.end) == 1
+                if (saved && original != null) clearHealthStages(ctx, original)
                 addingNight = false
                 editingNight = null
                 if (!saved) snack.showSnackbar("The diary changed. Check the times and try again.")
@@ -483,7 +486,7 @@ internal fun CardBox(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, click: () -> Unit) {
+private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sonarBusy: Boolean, click: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(30.dp))
@@ -533,7 +536,7 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, clic
         }
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Text(
-                if (active == null) "Local time"
+                if (active == null && sonarBusy) "Calibrating sonar" else if (active == null) "Local time"
                 else if (recording) "Tracking sleep" else "Tracking interrupted",
                 color = Color(0xffe0dcff),
             )
@@ -545,12 +548,13 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, clic
             Text("Goal  ·  ${duration(goal.toLong())}", color = Color(0xffe0dcff))
             Spacer(Modifier.height(72.dp))
             Button(click, Modifier.fillMaxWidth().height(54.dp)) {
-                Icon(if (active == null) Icons.Rounded.Bedtime else Icons.Rounded.Stop, null)
-                Text(if (active == null) "  Start sleep" else "  Finish sleep", fontSize = 17.sp)
+                Icon(if (active == null && !sonarBusy) Icons.Rounded.Bedtime else Icons.Rounded.Stop, null)
+                Text(if (active == null && sonarBusy) "  Cancel calibration" else if (active == null) "  Start sleep" else "  Finish sleep", fontSize = 17.sp)
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Place your phone on the mattress to record movement.",
+                if (active?.sonar ?: monitorPreference("sonar")) "Place the phone beside the bed with its speaker and microphone unobstructed."
+                else "Place your phone on the mattress to record movement.",
                 color = dim,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -625,6 +629,7 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
             IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete night") }
         }
         NightDetails(entry)
+        HealthStages(entry)
         Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(
@@ -649,7 +654,10 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
             confirmButton = {
                 TextButton({ context.app.scope.launch {
                     SleepAudio.awaitFlush()
-                    if (withContext(Dispatchers.IO) { SleepAudio.delete(context, entry.start) }) store.remove(entry.start)
+                    if (withContext(Dispatchers.IO) { SleepAudio.delete(context, entry.start) }) {
+                        store.remove(entry.start)
+                        clearHealthStages(context, entry)
+                    }
                     else android.widget.Toast.makeText(context, "Could not remove sound files. Try again.", android.widget.Toast.LENGTH_LONG).show()
                 } }) { Text("Delete") }
             },

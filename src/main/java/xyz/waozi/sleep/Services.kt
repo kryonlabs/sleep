@@ -296,30 +296,38 @@ class Tracker : Service(), SensorEventListener {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val sonar = intent?.action != STOP && Sonar.selected(this)
+        if (sonar && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Allow microphone access before using sonar.", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val audio = intent?.action != STOP && SleepAudio.enabled(this)
         val notification = notice(false)
             .setContentTitle("Tracking sleep")
-            .setContentText(if (audio) "Recording movement and sleep noises" else "Recording phone movement")
+            .setContentText(if (sonar) "Sensing movement with sonar" else if (audio) "Recording movement and sleep noises" else "Recording phone movement")
             .setContentIntent(home())
             .addAction(action(STOP))
             .build()
         if (Build.VERSION.SDK_INT >= 30) {
             val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-            val mic = if (audio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            val mic = if (audio || sonar) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
             startForeground(1, notification, base or mic)
         } else startForeground(1, notification)
         if (intent?.action == STOP) {
-            ticker?.cancel()
-            SleepAudio.stop()
-            scope.launch {
-                val night = session ?: app.store.active()
-                if (night != null) app.store.save(night.copy(end = now(), movement = append(night)))
-                applicationContext.refreshWidget()
-                stopSelf()
-            }
+            finishNight()
             return START_NOT_STICKY
         }
-        if (ticker != null) return START_STICKY
+        if (ticker != null || Sonar.running) return START_STICKY
+        if (sonar) {
+            Sonar.start(this, onReady = { beginNight(audio = false, sonar = true) },
+                onMovement = ::movement, onFailure = { message ->
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    finishNight()
+                })
+            return START_STICKY
+        }
         if (
             !sensors.registerListener(
                 this,
@@ -331,6 +339,30 @@ class Tracker : Service(), SensorEventListener {
             stopSelf()
             return START_NOT_STICKY
         }
+        beginNight(audio, sonar = false)
+        return START_STICKY
+    }
+
+    private var finishing = false
+
+    private fun finishNight() {
+        if (finishing) return
+        finishing = true
+        ticker?.cancel()
+        Sonar.stop()
+        SleepAudio.stop()
+        sensors.unregisterListener(this)
+        scope.launch {
+            ticker?.join()
+            val night = session ?: app.store.active()
+            if (night != null) app.store.save(night.copy(end = now(), movement = append(night)))
+            applicationContext.refreshWidget()
+            stopSelf()
+        }
+    }
+
+    private fun beginNight(audio: Boolean, sonar: Boolean) {
+        if (finishing) return
         lock =
             getSystemService(PowerManager::class.java)!!
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleep:tracking")
@@ -340,7 +372,7 @@ class Tracker : Service(), SensorEventListener {
                 }
         ticker =
             scope.launch {
-                var night = app.store.active() ?: Night(now()).also { app.store.save(it) }
+                var night = app.store.active() ?: Night(now(), sonar = sonar).also { app.store.save(it) }
                 session = night
                 if (audio) SleepAudio.start(applicationContext, night.start)
                 running.value = true
@@ -354,7 +386,6 @@ class Tracker : Service(), SensorEventListener {
                     app.store.save(night)
                 }
             }
-        return START_STICKY
     }
 
     private fun append(night: Night) =
@@ -365,6 +396,11 @@ class Tracker : Service(), SensorEventListener {
         previous = event.values.clone()
         if (old == null) return
         val delta = sqrt((0..2).sumOf { (event.values[it] - old[it]).toDouble().pow(2) }).toFloat()
+        movement(delta)
+    }
+
+    private fun movement(delta: Float) {
+        if (finishing || session == null) return
         peak = max(peak, delta)
         val stamp = now()
         if (delta < 2f || stamp - lastCheck < 15000 || !allowed()) return
@@ -387,6 +423,7 @@ class Tracker : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onDestroy() {
+        Sonar.stop()
         SleepAudio.stop()
         scope.cancel()
         running.value = false
