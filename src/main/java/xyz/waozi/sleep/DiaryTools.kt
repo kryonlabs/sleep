@@ -95,7 +95,7 @@ fun DiaryFiles(history: List<Night>) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by rememberSaveable { mutableStateOf("") }
-    fun transfer(uri: Uri?, exporting: Boolean) {
+    fun transfer(uri: Uri?, exporting: Boolean, csv: Boolean = false) {
         if (uri == null) return
         scope.launch {
             result = try {
@@ -104,17 +104,19 @@ fun DiaryFiles(history: List<Night>) {
                         writeDiary(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")), history)
                         "Saved ${history.size} entries"
                     } else {
-                        val rows = readDiary(requireNotNull(ctx.contentResolver.openInputStream(uri)))
+                        val input = requireNotNull(ctx.contentResolver.openInputStream(uri))
+                        val rows = if (csv) readSleepCsv(input) else readDiary(input)
                         val count = ctx.app.store.importNights(rows)
                         "Restored $count entries · ${rows.size - count} overlaps skipped"
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else "Cannot restore. Choose a valid Sleep diary backup." }
+            catch (_: Exception) { if (exporting) "Could not save. Check storage and try again." else if (csv) "Check the dates, time zones and format of the Sleep as Android CSV." else "Cannot restore. Choose a valid Sleep diary backup." }
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, true) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, false) }
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, false, true) }
     CardBox {
         Text("Diary backup", style = MaterialTheme.typography.titleMedium)
         Text("Includes dates, movement, notes, ratings and tags. Audio stays on this phone. Restoring keeps existing nights.", color = dim)
@@ -122,6 +124,9 @@ fun DiaryFiles(history: List<Night>) {
             TextButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.isNotEmpty()) { Text("Export diary") }
             TextButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
         }
+        HorizontalDivider()
+        TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV") }
+        Text("Imports times, comments, tags and whole-star ratings. Sensor data, events and audio are excluded.", color = dim)
         if (result.isNotEmpty()) Text(result, color = mint)
     }
 }
