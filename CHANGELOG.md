@@ -10,6 +10,7 @@
 
 - Keep a private dream diary and optionally write an entry to dismiss an alarm.
 - Open alarms, the diary and sleep sounds from launcher shortcuts. Keep saving notes after leaving the diary.
+- Explore an estimated chronotype based on weekday and weekend sleep timing.
 - Track overnight movement and timed naps, with optional local noise clips, playback and review of possible snores.
 - Sense bedside movement with optional calibrated sonar, and read and chart stages reported through Health Connect.
 - Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing, sheep, shake, light, maze, flags, matching pairs, walking, sliding tiles or piano challenges.

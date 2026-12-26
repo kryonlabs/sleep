@@ -125,6 +125,8 @@ private fun PatternSummary(data: NightMetrics, goal: Int) {
             else -> Text("${abs(lag)} min ${if (lag > 0) "later" else "earlier"} on weekends", color = mint)
         }
         HorizontalDivider()
+        TimingProfile(data)
+        HorizontalDivider()
         Text("Time recorded by tag", style = MaterialTheme.typography.titleMedium)
         if (data.tags.isEmpty()) Text("Add tags to diary entries to compare nights.", color = dim)
         else TagSummary(data.tags)
