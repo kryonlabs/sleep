@@ -16,8 +16,11 @@ class MoreChallengesTest {
         val ctx = ui.activity
         assertFalse(ctx.autoPrefs.contains("since"))
         assertFalse(SleepAudio.enabled(ctx))
+        assertFalse(Sonar.selected(ctx))
+        assertNull(ctx.backupTree)
+        for (channel in AutomationChannel.entries) assertFalse(Automation.read(ctx, channel).enabled)
         ui.onNodeWithText("Settings").performClick()
-        for (title in listOf("Health Connect", "Automatic sleep detection")) {
+        for (title in listOf("Daily diary backups", "Health Connect", "Automatic sleep detection", "Automation")) {
             ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
             ui.onNodeWithText(title).assertExists()
         }

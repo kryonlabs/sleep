@@ -5,6 +5,9 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon as AndroidIcon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -60,6 +63,21 @@ private val sleepColors =
         secondary = mint,
     )
 
+private const val OPEN_DIARY = "xyz.waozi.sleep.OPEN_DIARY"
+private const val OPEN_RELAX = "xyz.waozi.sleep.OPEN_RELAX"
+
+private fun Context.publishShortcuts() {
+    val manager = getSystemService(ShortcutManager::class.java) ?: return
+    val actions = listOf(AlarmClock.ACTION_SET_ALARM to "New alarm", AlarmClock.ACTION_SHOW_ALARMS to "Alarms",
+        OPEN_DIARY to "Diary", OPEN_RELAX to "Sleep sounds").take(manager.maxShortcutCountPerActivity)
+    if (manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id to it.shortLabel.toString() } == actions) return
+    manager.setDynamicShortcuts(actions.mapIndexed { rank, (action, label) ->
+        ShortcutInfo.Builder(this, action).setShortLabel(label).setRank(rank)
+            .setIcon(AndroidIcon.createWithResource(this, R.drawable.moon))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(action)).build()
+    })
+}
+
 class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Intent?>(null)
 
@@ -71,7 +89,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) incoming = intent
+        if (savedInstanceState == null) {
+            incoming = intent
+            app.scope.launch(Dispatchers.IO) { applicationContext.publishShortcuts() }
+        }
         setContent { MaterialTheme(colorScheme = sleepColors) { SleepHome(incoming) { incoming = null } } }
     }
 }
@@ -171,6 +192,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
         if (incoming != null) {
             if (editingId == null && !addingNight && editingNight == null) {
                 when (incoming.action) {
+                    OPEN_DIARY -> page = 2
+                    OPEN_RELAX -> page = 3
                     AlarmClock.ACTION_SHOW_ALARMS -> page = 1
                     AlarmClock.ACTION_SET_ALARM -> {
                         page = 1
@@ -615,7 +638,6 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
 
 @Composable
 private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var note by rememberSaveable(entry.start) { mutableStateOf(entry.note) }
     var deleting by remember { mutableStateOf(false) }
@@ -649,7 +671,10 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
             maxLines = 4,
             trailingIcon = {
                 if (note != entry.note)
-                    IconButton({ scope.launch { store.note(entry.start, note) } }) {
+                    IconButton({
+                        val text = note
+                        context.app.scope.launch { store.note(entry.start, text) }
+                    }) {
                         Icon(Icons.Rounded.Check, "Save note")
                     }
             },

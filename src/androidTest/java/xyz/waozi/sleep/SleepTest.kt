@@ -33,7 +33,8 @@ class SleepTest {
         ui.onNodeWithText("30 days").performClick().assertIsSelected()
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Phone movement"))
         ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("Quiet night")
-        ui.onNodeWithContentDescription("Save note").performClick()
+        ui.onNode(hasSetTextAction()).assertTextContains("Quiet night")
+        ui.onNodeWithContentDescription("Save note").performScrollTo().assertIsDisplayed().performClick()
         val store = ui.activity.app.store
         ui.waitUntil(10000) {
             runBlocking { store.nights().first().any { it.note == "Quiet night" } }
@@ -48,6 +49,20 @@ class SleepTest {
         ui.waitUntil(10000) {
             runBlocking { store.nights().first().singleOrNull()?.minutes() == 480L }
         }
+    }
+
+    @Test fun launcherShortcutsOpenTheirDestinations() {
+        val ctx = ui.activity
+        val manager = ctx.getSystemService(android.content.pm.ShortcutManager::class.java)!!
+        ui.waitUntil(10000) { manager.dynamicShortcuts.size == 4 }
+        val shortcuts = manager.dynamicShortcuts.associate { it.shortLabel.toString() to it.intent!! }
+        for ((shortcut, tab) in listOf("Diary" to "Diary", "Sleep sounds" to "Relax", "Alarms" to "Alarms")) {
+            ctx.startActivity(shortcuts.getValue(shortcut))
+            ui.waitUntil(10000) { ui.onAllNodes(hasText(tab) and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        ctx.startActivity(shortcuts.getValue("New alarm"))
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Cancel").performClick()
     }
 
     @Test
