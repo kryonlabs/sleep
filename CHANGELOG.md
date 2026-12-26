@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the next sound level intact when monitoring resumes after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
 - Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.
 - Import Plees Tracker CSV backups with comments, ratings and wake counts.

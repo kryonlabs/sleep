@@ -39,4 +39,29 @@ class NoiseLogTest {
         NoiseLog(folder.root, -35).use { log -> repeat(310) { log.add(it * 100L, loud) } }
         assertEquals(44L + 15 * sampleRate * 2, folder.root.clips().single().length())
     }
+
+    @Test fun interruptedPeakDoesNotConsumeNextRecording() {
+        val levels = folder.root.resolve("levels")
+        levels.writeText("1000,-40\n2000,-3")
+        NoiseLog(folder.root, -35).use { it.add(3000, quiet) }
+        assertEquals(listOf(SoundLevel(1000, -40), SoundLevel(3000, -96)), folder.root.levels())
+        levels.writeText("4000,")
+        NoiseLog(folder.root, -35).use { it.add(5000, quiet) }
+        assertEquals(listOf(SoundLevel(5000, -96)), folder.root.levels())
+    }
+
+    @Test fun eightHoursKeepEveryPeakAfterClipLimitAndRestart() {
+        val start = 1700000000000L
+        repeat(2) { half ->
+            NoiseLog(folder.root, -35).use { log ->
+                repeat(240) { minute ->
+                    val at = start + (half * 240 + minute) * 60000L
+                    log.add(at, loud)
+                    for (i in 1 until 600) log.add(at + i * 100L, quiet)
+                }
+            }
+        }
+        assertEquals(List(480) { SoundLevel(start + it * 60000L, -6) }, folder.root.levels())
+        assertEquals(List(clipLimit) { "${start + it * 60000L}.wav" }, folder.root.clips().map { it.name })
+    }
 }
