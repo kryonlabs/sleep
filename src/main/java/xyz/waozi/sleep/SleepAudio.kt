@@ -9,10 +9,13 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object SleepAudio {
+    internal val microphone = Mutex()
     internal fun prefs(context: Context) = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
-    fun enabled(context: Context) = prefs(context).getBoolean("enabled", false) &&
+    fun enabled(context: Context) = !Sonar.selected(context) && prefs(context).getBoolean("enabled", false) &&
         context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED
 
     internal fun directory(context: Context, start: Long) = context.noBackupFilesDir.resolve("sounds/$start")
@@ -33,7 +36,7 @@ object SleepAudio {
         problem.value = null
         job = scope.launch {
             try {
-                capture(app, start)
+                microphone.withLock { capture(app, start) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

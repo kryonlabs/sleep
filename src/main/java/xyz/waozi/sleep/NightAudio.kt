@@ -23,17 +23,19 @@ import kotlinx.coroutines.*
 fun AudioMonitoringSettings(tracking: Boolean) {
     val context = LocalContext.current
     val prefs = remember { SleepAudio.prefs(context) }
-    var enabled by remember { mutableStateOf(SleepAudio.enabled(context)) }
+    val enabled = monitorPreference("enabled")
+    val sonar = monitorPreference("sonar")
+    val busy by Sonar.busy.collectAsState()
     var denied by remember { mutableStateOf(false) }
     var threshold by remember { mutableIntStateOf(prefs.getInt("threshold", -35)) }
     val problem by SleepAudio.problem.collectAsState()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        enabled = it
         denied = !it
-        prefs.edit().putBoolean("enabled", it).apply()
+        if (it && !Sonar.selected(context) && !Sonar.running && !tracking)
+            prefs.edit().putBoolean("enabled", true).apply()
     }
-    LifecycleStartEffect(context) {
-        enabled = SleepAudio.enabled(context)
+    LifecycleStartEffect(context, enabled) {
+        denied = enabled && !SleepAudio.enabled(context)
         onStopOrDispose {}
     }
     Column(Modifier.fillMaxWidth()) {
@@ -41,12 +43,12 @@ fun AudioMonitoringSettings(tracking: Boolean) {
             Text("Record sleep noises", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(enabled, onCheckedChange = {
                 if (it) permission.launch(RECORD_AUDIO) else {
-                    enabled = false
                     prefs.edit().putBoolean("enabled", false).apply()
                     SleepAudio.stop()
                 }
-            }, enabled = !tracking || enabled)
+            }, enabled = enabled || (!tracking && !sonar && !busy))
         }
+        if (sonar) Text("Turn off sonar to record noises.")
         Text("During tracking the microphone saves sound levels and up to $clipLimit noise clips of up to 15 seconds on this device. Clips can include speech.", style = MaterialTheme.typography.bodySmall)
         if (enabled && !tracking) {
             Text("Record above $threshold dBFS · lower values catch quieter sounds")
