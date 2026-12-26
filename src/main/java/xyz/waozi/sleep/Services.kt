@@ -238,7 +238,10 @@ class Tracker : Service(), SensorEventListener {
         lock =
             getSystemService(PowerManager::class.java)!!
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sleep:tracking")
-                .apply { acquire() }
+                .apply {
+                    setReferenceCounted(false)
+                    acquire(300000L)
+                }
         ticker =
             scope.launch {
                 var night = app.store.active() ?: Night(now()).also { app.store.save(it) }
@@ -246,6 +249,7 @@ class Tracker : Service(), SensorEventListener {
                 running.value = true
                 while (true) {
                     delay(60000)
+                    lock?.acquire(300000L)
                     night = night.copy(movement = append(night))
                     session = night
                     peak = 0f
@@ -285,7 +289,7 @@ class Tracker : Service(), SensorEventListener {
         scope.cancel()
         running.value = false
         sensors.unregisterListener(this)
-        lock?.release()
+        lock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.*
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -105,7 +106,8 @@ private fun SleepHome() {
     fun withNotifications(block: () -> Unit) {
         if (
             Build.VERSION.SDK_INT >= 33 &&
-                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 0
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
         ) {
             action = block
             request.launch(Manifest.permission.POST_NOTIFICATIONS)
