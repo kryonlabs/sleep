@@ -77,8 +77,10 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     if (w.challenge) {
         val kind = w.puzzle.substringBefore(':')
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC")) {
-                FilterChip(kind == mode, { if (kind != mode) update(w.copy(puzzle = mode)) }, { Text(mode) }, enabled = ctx.canScan(mode))
+            for (mode in listOf("Math", "Memory", "Typing", "Sheep", "QR", "NFC", "Shake", "Light", "Maze", "Piano")) {
+                FilterChip(kind == mode, { if (kind != mode) update(w.copy(puzzle = mode)) }, { Text(mode) }, enabled = ctx.canScan(mode) && sensorKind(mode)?.let {
+                    ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(it) != null
+                } != false)
             }
         }
         if (kind == "QR" || kind == "NFC") {
@@ -107,6 +109,10 @@ fun RingControls() {
     }
     if (w.challenge) {
         when (val kind = w.puzzle.substringBefore(':')) {
+            "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { answer = it }
+                else Text("Completed", color = mint)
+            "Maze" -> MazeChallenge(sequence) { answer = sequence }
+            "Piano" -> PianoChallenge(sequence, answer) { answer = it }
             "NFC", "QR" -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { answer = it }
                 else Text("Matched", color = mint)
             "Sheep" -> SheepChallenge(sequence, answer) { answer = it }

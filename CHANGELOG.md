@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Track overnight movement and timed naps, with optional local noise clips and playback.
-- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing or sleeping sheep challenges.
+- Track overnight movement and timed naps, with optional local noise clips, playback and review of possible snores.
+- Set recurring alarms, skip a wake-up, choose sounds, fade, vibration, movement window, snooze limits and math, memory, typing, sheep, shake, light, maze or piano challenges.
 - Optionally check that you’re awake after dismissal and ring again if you miss the prompt.
+- Add automatic sleep estimates from Google Play services with your permission.
 - Pair a QR code or fixed-ID NFC tag for alarm dismissal and sync sleep times with Health Connect on request.
 - Mix rain, surf and wind with a fade timer or follow a one-minute breathing guide.
 - Review the latest recording, edit manual entries, rate, tag and search nights, inspect movement and compare sleep patterns over a year.

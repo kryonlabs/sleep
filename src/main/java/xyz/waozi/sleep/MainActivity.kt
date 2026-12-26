@@ -371,6 +371,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     item { BedtimeOptions(::withNotifications) }
                     item { DiaryFiles(history) }
                     item { HealthSettings() }
+                    item { AutoSleepSettings() }
                 }
                 2 -> {
                     if (searching) item {

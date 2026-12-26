@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 fun NightDetails(entry: Night) {
     val values = entry.movement
     if (values.isEmpty()) {
-        Text("Logged manually · no movement data", color = dim)
+        Text("No movement data for this entry", color = dim)
         return
     }
     val stats = remember(values) { movementSummary(values) }
