@@ -14,4 +14,5 @@
 - Schedule dated alarms or choose how early to wake for a calendar event.
 - Save daily snapshots in a chosen Android folder and restore missing entries.
 - Share selected sleep and alarm events through an HTTPS webhook or targeted Android broadcast.
+- Set 30-day goals for duration or regularity and see daily progress and streak awards.
 - Set bedtime reminders, view the next alarm on a widget and review Android alarm requests.

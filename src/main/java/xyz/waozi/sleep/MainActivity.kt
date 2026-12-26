@@ -311,6 +311,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     item { CardBox { AudioMonitoringSettings(active != null || sonarBusy) } }
                     item { CardBox { SonarSettings(active != null) } }
                     item { Week(history, goal, stamp) }
+                    item { Goals(history, goal, stamp) }
                 }
                 1 -> {
                     item {
