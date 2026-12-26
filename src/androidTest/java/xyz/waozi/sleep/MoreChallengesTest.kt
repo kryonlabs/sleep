@@ -1,0 +1,58 @@
+package xyz.waozi.sleep
+
+import android.content.Intent
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class MoreChallengesTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun privacyControlsStartOff() {
+        val ctx = ui.activity
+        assertFalse(ctx.autoPrefs.contains("since"))
+        assertFalse(SleepAudio.enabled(ctx))
+        ui.onNodeWithText("Settings").performClick()
+        for (title in listOf("Health Connect", "Automatic sleep detection")) {
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
+            ui.onNodeWithText(title).assertExists()
+        }
+        assertFalse(ctx.autoPrefs.contains("since"))
+    }
+
+    @Test fun pairedChallengeRejectsAnotherCode() {
+        val ctx = ui.activity
+        val key = scanKey("original".toByteArray())
+        for (kind in listOf("QR", "NFC")) {
+            val w = Wake(775, 420, challenge = true, puzzle = "$kind:$key", label = kind,
+                vibrate = false, fadeSeconds = 60)
+            try {
+                ctx.startForegroundService(Intent(ctx, Ringer::class.java).putExtra("wake", w).putExtra("id", w.id))
+                ui.waitUntil(10000) { Ringer.ringing.value == kind }
+                val close = Intent(ctx, Ringer::class.java).setAction(Ringer.DISMISS)
+                ctx.startService(close.putExtra("sequence", scanKey("other".toByteArray())))
+                Thread.sleep(400)
+                assertEquals(kind, Ringer.ringing.value)
+                ctx.startService(close.putExtra("sequence", key))
+                ui.waitUntil(10000) { Ringer.ringing.value == null }
+            } finally { ctx.stopService(Intent(ctx, Ringer::class.java)) }
+        }
+    }
+
+    @Test fun pianoPlaysAndChecksTheMelody() {
+        ui.runOnUiThread { ui.activity.setContent {
+            var answer by remember { mutableStateOf("") }
+            PianoChallenge("024", answer) { answer = it }
+        } }
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Repeat the melody", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        for ((key, count) in listOf("C" to 1, "D" to 0, "C" to 1, "E" to 2, "G" to 3)) {
+            ui.onNodeWithText(key).performClick()
+            ui.onNodeWithText("Repeat the melody · $count of 3").assertExists()
+        }
+        ui.onNodeWithText("Repeat the melody · 3 of 3").assertExists()
+    }
+}

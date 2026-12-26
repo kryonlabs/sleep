@@ -49,7 +49,7 @@ internal fun Context.canScan(mode: String) = when (mode) {
 }
 
 @Composable
-internal fun ScanChallenge(mode: String, expected: String, complete: (String) -> Unit) {
+internal fun ScanChallenge(mode: String, expected: String, complete: (String) -> Unit) = Column {
     val ctx = LocalContext.current
     val activity = requireNotNull(androidx.activity.compose.LocalActivity.current)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -61,13 +61,13 @@ internal fun ScanChallenge(mode: String, expected: String, complete: (String) ->
         else error = "That doesn’t match. Scan the original ${if (mode == "QR") "code" else "tag"}."
     }
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-    if (state != Lifecycle.State.RESUMED) return
+    if (state != Lifecycle.State.RESUMED) return@Column
     if (mode == "NFC") {
         val adapter = NfcAdapter.getDefaultAdapter(ctx)
-        if (adapter == null) { Text("NFC is unavailable on this device."); return }
+        if (adapter == null) { Text("NFC is unavailable on this device."); return@Column }
         if (!adapter.isEnabled) {
             TextButton({ ctx.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text("Turn on NFC") }
-            return
+            return@Column
         }
         Text("Hold a tag with a fixed ID against the back of the phone.")
         DisposableEffect(adapter, expected) {
@@ -91,7 +91,7 @@ internal fun ScanChallenge(mode: String, expected: String, complete: (String) ->
             TextButton({ permission.launch(Manifest.permission.CAMERA) }) { Text("Allow camera for QR scanning") }
             TextButton({ ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:${ctx.packageName}"))) }) { Text("App permissions") }
-            return
+            return@Column
         }
         Text("Center the QR code in the camera view.")
         AndroidView(factory = { Preview(activity, onRead) { error = "Camera unavailable. Close other camera apps and reopen the scanner." } },

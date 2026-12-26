@@ -36,7 +36,7 @@ internal fun sensorKind(mode: String) = when (mode) {
 }
 
 @Composable
-internal fun SensorChallenge(mode: String, token: String, done: (String) -> Unit) {
+internal fun SensorChallenge(mode: String, token: String, done: (String) -> Unit) = androidx.compose.foundation.layout.Column {
     val manager = LocalContext.current.getSystemService(SensorManager::class.java)!!
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
@@ -47,7 +47,7 @@ internal fun SensorChallenge(mode: String, token: String, done: (String) -> Unit
     Text(if (light) "Find a bright spot · $reading / $goal lux" else "Shake the phone · $reading of $goal")
     LinearProgressIndicator(progress = { (reading.toFloat() / goal).coerceIn(0f, 1f) })
     if (unavailable) Text("Sensor unavailable. Check sensor access and reopen this alarm.")
-    if (state != Lifecycle.State.RESUMED) return
+    if (state != Lifecycle.State.RESUMED) return@Column
     DisposableEffect(mode, token) {
         val counter = ShakeCounter()
         val sensor = manager.getDefaultSensor(requireNotNull(sensorKind(mode)))

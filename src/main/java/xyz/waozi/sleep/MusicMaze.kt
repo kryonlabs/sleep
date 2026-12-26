@@ -34,7 +34,7 @@ internal fun maze(seed: Int): List<Set<Int>> {
 }
 
 @Composable
-internal fun MazeChallenge(token: String, done: () -> Unit) {
+internal fun MazeChallenge(token: String, done: () -> Unit) = Column {
     val paths = remember(token) { maze(token.toInt()) }
     var position by rememberSaveable(token) { mutableIntStateOf(0) }
     Text(if (position == 24) "You reached the exit" else "Move the dot to the gold exit")
@@ -76,7 +76,7 @@ internal fun pianoNote(key: Int): ShortArray {
 }
 
 @Composable
-internal fun PianoChallenge(sequence: String, answer: String, change: (String) -> Unit) {
+internal fun PianoChallenge(sequence: String, answer: String, change: (String) -> Unit) = Column {
     var replay by remember(sequence) { mutableIntStateOf(0) }
     var playing by remember(sequence) { mutableStateOf(true) }
     var highlight by remember(sequence) { mutableIntStateOf(-1) }
