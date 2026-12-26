@@ -58,9 +58,23 @@ fun HeartSettings(tracking: Boolean) {
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var scanning by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == android.app.Activity.RESULT_OK && !tracking) scanning = true
+        else message = "Bluetooth must be on to find your monitor."
+    }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (heartPermissions.all { context.checkSelfPermission(it) == PERMISSION_GRANTED }) scanning = !tracking
-        else message = "Allow Bluetooth discovery in app permissions to find a monitor."
+        if (heartPermissions.any { context.checkSelfPermission(it) != PERMISSION_GRANTED }) {
+            message = "Allow Bluetooth discovery in app permissions to find a monitor."
+        } else if (!tracking) {
+            try {
+                if (adapter?.isEnabled == true) scanning = true
+                else enableBluetooth.launch(android.content.Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (_: SecurityException) {
+                message = "Check Bluetooth permissions in Android settings."
+            } catch (_: android.content.ActivityNotFoundException) {
+                message = "Turn on Bluetooth in Android settings to find your monitor."
+            }
+        }
     }
     LaunchedEffect(scanning, tracking) {
         if (tracking) scanning = false

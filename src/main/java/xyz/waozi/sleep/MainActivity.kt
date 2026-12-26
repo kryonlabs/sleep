@@ -545,7 +545,11 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Text(
                 if (active == null && sonarBusy) "Calibrating sonar" else if (active == null) "Local time"
-                else if (recording) "Tracking sleep" else "Tracking interrupted",
+                else if (!recording) "Tracking interrupted"
+                else if (!active.sonar && stamp - active.start >= 15000L &&
+                    android.os.SystemClock.elapsedRealtime() - Tracker.lastMotionSampleMs >= 15000L)
+                    "No motion sensor signal · Check sensor access"
+                else "Tracking sleep",
                 color = Color(0xffe0dcff),
             )
             Text(
@@ -848,6 +852,7 @@ private fun ManualNight(nights: List<Night>, goal: Int, original: Night?, close:
     val ctx = LocalContext.current
     var end by rememberSaveable { mutableLongStateOf(original?.end ?: (now() / 60000 * 60000)) }
     var start by rememberSaveable { mutableLongStateOf(original?.start ?: (end - goal * 60000L)) }
+    val changed = original == null || start != original.start || end != original.end
     val error =
         when {
             start >= end -> "Choose a wake time after bedtime."
@@ -899,10 +904,13 @@ private fun ManualNight(nights: List<Night>, goal: Int, original: Night?, close:
                 }
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                 else Text(duration((end - start) / 60000), color = mint)
+                if (changed && original != null) {
+                    Text("Changing the times removes saved sleep stages for this night.", color = dim)
+                }
             }
         },
         confirmButton = {
-            Button({ save(Night(start, end)) }, enabled = error == null) { Text("Save night") }
+            Button({ save(Night(start, end)) }, enabled = changed && error == null) { Text("Save night") }
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },
     )

@@ -23,6 +23,37 @@ class SleepTest {
         ui.onNode(match).performScrollTo().performClick()
     }
 
+    @Test fun accelerometerMinuteSurvivesFinish() {
+        val store = ui.activity.app.store
+        tap("Start sleep")
+        ui.waitUntil(15000) { Tracker.running.value }
+        val start = runBlocking { requireNotNull(store.active()).start }
+        try {
+            ui.waitUntil(10000) { Tracker.lastMotionSampleMs > 0L }
+            val minute = runBlocking {
+                kotlinx.coroutines.withTimeout(80000) {
+                    store.nights().first { rows -> rows.any { it.start == start && it.movement.isNotEmpty() } }
+                        .single { it.start == start }
+                }
+            }
+            Assert.assertFalse(minute.sonar)
+            Assert.assertEquals(0L, minute.end)
+            Assert.assertTrue(minute.movement.all { it in 'A'..'Z' })
+            tap("Finish sleep")
+            ui.waitUntil(15000) { !Tracker.running.value }
+            val saved = runBlocking { store.records().single { it.start == start } }
+            Assert.assertTrue(saved.end - start >= 60000)
+            Assert.assertTrue(saved.movement.startsWith(minute.movement))
+            Assert.assertTrue(saved.movement.length > minute.movement.length)
+        } finally {
+            if (Tracker.running.value) {
+                tap("Finish sleep")
+                ui.waitUntil(15000) { !Tracker.running.value }
+            }
+            runBlocking { store.remove(start) }
+        }
+    }
+
     @Test fun failedMonitorRetryKeepsSameNight() {
         val context = ui.activity.applicationContext
         val store = ui.activity.app.store

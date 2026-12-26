@@ -299,6 +299,8 @@ class Tracker : Service(), SensorEventListener {
     companion object {
         const val STOP = "Finish sleep"
         val running = MutableStateFlow(false)
+        @Volatile internal var lastMotionSampleMs = 0L
+            private set
     }
 
     private val sensors by lazy { getSystemService(SensorManager::class.java)!! }
@@ -337,6 +339,7 @@ class Tracker : Service(), SensorEventListener {
             return START_NOT_STICKY
         }
         if (ticker != null || Sonar.running) return START_STICKY
+        lastMotionSampleMs = 0L
         if (sonar) {
             Sonar.start(this, onReady = { beginNight(audio = false, sonar = true) },
                 onMovement = ::movement, onFailure = { message ->
@@ -418,6 +421,7 @@ class Tracker : Service(), SensorEventListener {
         val old = previous
         previous = event.values.clone()
         if (old == null) return
+        if (session != null) lastMotionSampleMs = event.timestamp / 1_000_000L
         val delta = sqrt((0..2).sumOf { (event.values[it] - old[it]).toDouble().pow(2) }).toFloat()
         movement(delta)
     }
