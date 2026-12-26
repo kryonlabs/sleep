@@ -227,6 +227,11 @@ private fun SleepHome() {
                                         } ?: "Set an alarm",
                                         fontSize = 21.sp,
                                     )
+                                    if (next != null) {
+                                        val bedtime = next.next(stamp) - goal * 60000L
+                                        Text(if (bedtime >= stamp) "Bed by ${clock(bedtime).format(timeFormat)}" else
+                                            "${duration((next.next(stamp) - stamp) / 60000)} left", color = mint)
+                                    }
                                 }
                                 Icon(Icons.Rounded.ChevronRight, "Edit next alarm")
                             }
@@ -312,6 +317,7 @@ private fun SleepHome() {
                         TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Notification settings") }
                     } }
+                    item { BedtimeOptions(::withNotifications) }
                     item { DiaryFiles(history) }
                 }
                 2 -> {

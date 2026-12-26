@@ -92,8 +92,7 @@ fun NightAudio(night: Night) {
             } catch (_: java.io.IOException) { error = "Could not read sound history." }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (levels.isNotEmpty() || clips.isNotEmpty())
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (levels.isNotEmpty() || clips.isNotEmpty()) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Night sounds", style = MaterialTheme.typography.titleMedium)
             levels.maxByOrNull { it.db }?.let { peak ->
                 Text("Minute peaks · highest ${peak.db} dBFS at ${clock(peak.at).format(soundTime)}")
