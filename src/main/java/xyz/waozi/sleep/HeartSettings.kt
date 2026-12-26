@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MonitorReading(start: Long? = null) {
@@ -241,7 +242,8 @@ internal fun HeartChart(night: Night, data: HeartNight, title: String) {
                 val time = clock(night.start + point.offset).withNano(0).toString()
                 Text("$time · ${point.bpm} bpm", style = MaterialTheme.typography.titleMedium)
                 if (points.size > 1) Slider(
-                    value = selected.toFloat(), onValueChange = { selected = it.toInt() },
+                    value = selected.toFloat(), onValueChange = { selected = it.roundToInt() },
+                    steps = if (points.size <= 102) points.size - 2 else 0,
                     valueRange = 0f..points.lastIndex.toFloat(),
                     modifier = Modifier.semantics { contentDescription = "Heart rate at $time, ${point.bpm} beats per minute" }
                 )
