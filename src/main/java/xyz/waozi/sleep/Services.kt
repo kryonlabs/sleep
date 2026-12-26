@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+private const val CHECK = "xyz.waozi.sleep.CHECK"
+private const val AWAKE = "xyz.waozi.sleep.AWAKE"
 private const val FIRE = "xyz.waozi.sleep.FIRE"
 private val alarmLock = Mutex()
 private val Context.scheduler
@@ -46,9 +48,10 @@ private fun Context.schedule(w: Wake, after: Long = now()) {
 
 suspend fun Context.change(w: Wake, delete: Boolean = false) =
     alarmLock.withLock {
-        val next = if (delete) w.copy(enabled = false) else w
+        val next = w.copy(enabled = !delete && w.enabled, checkAt = 0)
         schedule(next)
         if (delete) app.store.remove(w) else app.store.save(next)
+        clearCheck(w.id)
     }
 
 class AlarmReceiver : BroadcastReceiver() {
@@ -57,13 +60,19 @@ class AlarmReceiver : BroadcastReceiver() {
         context.app.scope.launch {
             try {
                 alarmLock.withLock {
-                    if (intent.action == FIRE) {
+                    if (intent.action == CHECK || intent.action == AWAKE) {
+                        val wake = context.app.store.alarm(intent.getIntExtra("id", -1)) ?: return@withLock
+                        if (wake.checkAt > 0 && wake.checkAt == intent.getLongExtra("at", 0)) {
+                            context.updateCheck(wake, intent.action == AWAKE)
+                        }
+                    } else if (intent.action == FIRE) {
                         val wake =
                             context.app.store.alarm(intent.getIntExtra("id", -1)) ?: return@withLock
                         val due = intent.getLongExtra("due", 0)
                         if (wake.accepts(due, now())) context.ring(wake, due)
                     } else if (context.allowed()) {
                         context.app.store.enabled().forEach { context.schedule(it) }
+                        context.app.store.pendingChecks().forEach { context.updateCheck(it) }
                     }
                 }
             } finally {
@@ -74,6 +83,7 @@ class AlarmReceiver : BroadcastReceiver() {
 }
 
 private suspend fun Context.ring(w: Wake, due: Long) = withContext(NonCancellable) {
+    if (w.checkAt > 0) clearCheck(w.id)
     val next = w.consumed(due, now())
     startForegroundService(
         Intent(this@ring, Ringer::class.java)
@@ -146,6 +156,19 @@ class Ringer : Service() {
             val token = occurrence
             val stamp = now()
             current = -1
+            if (intent.action == DISMISS && wake.checkMinutes > 0 && token != 0L) {
+                app.scope.launch {
+                    alarmLock.withLock {
+                        val pending = app.store.alarm(id)?.afterDismiss(token, stamp) ?: return@withLock
+                        try {
+                            updateCheck(pending)
+                            app.store.save(pending)
+                        } catch (_: SecurityException) {
+                            Toast.makeText(applicationContext, "Allow exact alarms for wake-up checks", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
             if (intent.action == SNOOZE && token != 0L)
                 app.scope.launch {
                     try {
@@ -367,4 +390,50 @@ class Tracker : Service(), SensorEventListener {
         lock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
+}
+
+internal fun Context.confirmAwake(w: Wake): Intent = Intent(this, AlarmReceiver::class.java)
+    .setAction(AWAKE).putExtra("id", w.id).putExtra("at", w.checkAt)
+    .setData(android.net.Uri.parse("sleep://awake/${w.id}/${w.checkAt}"))
+
+private fun Context.checkIntent(id: Int, at: Long) = PendingIntent.getBroadcast(this, id,
+    Intent(this, AlarmReceiver::class.java).setAction(CHECK).putExtra("id", id).putExtra("at", at), FLAGS)
+
+private fun Context.clearCheck(id: Int) {
+    scheduler.cancel(checkIntent(id, 0))
+    getSystemService(NotificationManager::class.java)!!.cancel("awake", id)
+}
+
+// The check has its own alarm identity so confirming it never cancels a weekly alarm.
+private suspend fun Context.updateCheck(w: Wake, confirmed: Boolean = false) {
+    val stamp = now()
+    val deadline = w.checkAt + 60000L
+    if (confirmed && stamp < w.checkAt) return
+    if (stamp >= deadline || confirmed) {
+        clearCheck(w.id)
+        app.store.save(w.copy(checkAt = 0))
+        // Don't start a stale alarm after a later reboot or a large clock change.
+        if (stamp in deadline until deadline + 60000L) {
+            val repeat = w.copy(checkAt = 0, checkMinutes = 0, snoozeLimit = 0)
+            startForegroundService(Intent(this, Ringer::class.java).putExtra("id", w.id).putExtra("wake", repeat))
+        }
+        return
+    }
+    val due = if (stamp < w.checkAt) w.checkAt else deadline
+    scheduler.setAlarmClock(AlarmManager.AlarmClockInfo(due, home()), checkIntent(w.id, w.checkAt))
+    if (stamp < w.checkAt) return
+    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    val manager = getSystemService(NotificationManager::class.java)!!
+    manager.createNotificationChannel(NotificationChannel("awake", "Wake-up checks", NotificationManager.IMPORTANCE_HIGH))
+    val reply = PendingIntent.getBroadcast(this, w.id, confirmAwake(w), FLAGS)
+    val notice = Notification.Builder(this, "awake").setSmallIcon(R.drawable.moon)
+        .setContentTitle("${w.label} · Are you awake?")
+        .setContentText("Confirm within one minute to stop the alarm ringing again.")
+        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+            .setAction(android.provider.AlarmClock.ACTION_SHOW_ALARMS), FLAGS))
+        .setOngoing(true).setTimeoutAfter(deadline - stamp)
+        .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "I’m awake", reply).build())
+        .build()
+    manager.notify("awake", w.id, notice)
 }

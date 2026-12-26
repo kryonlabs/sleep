@@ -54,7 +54,14 @@ data class Wake(
     @ColumnInfo(defaultValue = "0") val challenge: Boolean = false,
     @ColumnInfo(defaultValue = "''") val tone: String = "",
     @ColumnInfo(defaultValue = "'Math'") val puzzle: String = "Math",
+    @ColumnInfo(defaultValue = "0") val checkMinutes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val checkAt: Long = 0,
 ) : java.io.Serializable {
+    fun afterDismiss(occurrence: Long, stamp: Long): Wake? {
+        if (checkMinutes <= 0 || occurrence <= 0 || skipUntil != occurrence || snooze != 0L || checkAt != 0L) return null
+        return copy(checkAt = stamp + checkMinutes * 60000L)
+    }
+
     val canSnooze get() = snoozeLimit < 0 || snoozeCount < snoozeLimit
 
     val time
@@ -64,7 +71,7 @@ data class Wake(
 
     // A snooze may expire before the original smart wake time, even on the previous day.
     fun consumed(due: Long, fired: Long) =
-        copy(enabled = days != 0, snooze = 0, skipUntil = maxOf(skipUntil, due, fired),
+        copy(enabled = days != 0, snooze = 0, checkAt = 0, skipUntil = maxOf(skipUntil, due, fired),
             snoozeCount = if (snooze == 0L) 0 else snoozeCount)
 
     fun accepts(due: Long, stamp: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
@@ -139,12 +146,14 @@ interface Store {
 
     @Query("SELECT * FROM Wake WHERE enabled=1") suspend fun enabled(): List<Wake>
 
+    @Query("SELECT * FROM Wake WHERE checkAt>0") suspend fun pendingChecks(): List<Wake>
+
     @Upsert suspend fun save(alarm: Wake)
 
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class], version = 3, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
+@Database(entities = [Night::class, Wake::class], version = 4, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

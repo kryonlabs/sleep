@@ -330,6 +330,12 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                     Text(wake.label, color = lilac)
                                     Text(wake.time.format(timeFormat), fontSize = 38.sp)
                                     Text(repeatText(wake), color = dim)
+                                    if (wake.checkAt > 0) {
+                                        Text("Wake-up check at ${clock(wake.checkAt).format(timeFormat)}", color = mint)
+                                        if (stamp >= wake.checkAt) TextButton({
+                                            ctx.sendBroadcast(ctx.confirmAwake(wake))
+                                        }) { Text("I’m awake") }
+                                    }
                                     if (wake.smart) Text("${wake.windowMinutes} min movement window", color = mint)
                                     if (wake.enabled && wake.days != 0 && wake.snooze == 0L)
                                         TextButton({

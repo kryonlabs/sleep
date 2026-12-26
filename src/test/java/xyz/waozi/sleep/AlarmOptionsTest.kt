@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlarmOptionsTest {
+    @Test fun checkOnlyFollowsDismissalOfCurrentOccurrence() {
+        val alarm = Wake(1, 420, checkMinutes = 5).consumed(300, 300)
+        assertNull(alarm.afterDismiss(299, 400))
+        assertNull(alarm.copy(checkMinutes = 0).afterDismiss(300, 400))
+        assertNull(alarm.snoozed(300, 400)!!.afterDismiss(300, 500))
+        val pending = alarm.afterDismiss(300, 400)!!
+        assertEquals(300400L, pending.checkAt)
+        assertFalse(pending.enabled)
+        assertNull(pending.afterDismiss(300, 500))
+    }
+
     @Test fun limitResetsOnNextScheduledOccurrence() {
         val w = Wake(1, 420, days = 127, snoozeMinutes = 3, snoozeLimit = 1)
         val due = w.next(1)

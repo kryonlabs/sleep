@@ -77,7 +77,7 @@ class FeaturesTest {
 
     @Test fun challengeRejectsBypassAndAllowsCorrectAnswer() {
         val ctx = ui.activity
-        val alarm = Wake(772, 420, snooze = now() + 5000, label = "Puzzle", challenge = true,
+        val alarm = Wake(772, 420, snooze = now() + 5000, label = "Puzzle", challenge = true, checkMinutes = 2,
             snoozeLimit = 0, vibrate = false, fadeSeconds = 30)
         fun command(action: String, answer: Int = -1) {
             ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", answer))
@@ -90,8 +90,10 @@ class FeaturesTest {
             Thread.sleep(500)
             assertEquals(alarm.label, Ringer.ringing.value)
             val problem = Ringer.problem.value
+            val stamp = now()
             command(Ringer.DISMISS, problem.first + problem.second)
             ui.waitUntil(10000) { Ringer.ringing.value == null }
+            ui.waitUntil(10000) { runBlocking { (ctx.app.store.alarm(alarm.id)?.checkAt ?: 0L) >= stamp + 120000 } }
         } finally {
             ctx.stopService(Intent(ctx, Ringer::class.java))
             runBlocking { ctx.change(alarm, true) }
@@ -117,6 +119,42 @@ class FeaturesTest {
                 ctx.startService(close.putExtra("sequence", sequence))
                 ui.waitUntil(10000) { Ringer.ringing.value == null }
             } finally { ctx.stopService(Intent(ctx, Ringer::class.java)) }
+        }
+    }
+
+    @Test fun wakeCheckConfirmsOnlyTheCurrentPromptAndRingsOnTimeout() {
+        val ctx = ui.activity
+        val store = ctx.app.store
+        val alarm = Wake(774, 420, days = 127, vibrate = false, fadeSeconds = 30,
+            label = "Check", checkMinutes = 2, checkAt = now() - 1000)
+        fun deliver(w: Wake) {
+            ctx.sendBroadcast(Intent(ctx, AlarmReceiver::class.java).setAction("xyz.waozi.sleep.CHECK")
+                .putExtra("id", w.id).putExtra("at", w.checkAt))
+        }
+        val manager = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        fun prompt() = manager.activeNotifications.firstOrNull { it.tag == "awake" && it.id == alarm.id }
+        try {
+            runBlocking { store.save(alarm) }
+            deliver(alarm)
+            ui.waitUntil(10000) { prompt() != null }
+            ctx.sendBroadcast(ctx.confirmAwake(alarm.copy(checkAt = alarm.checkAt - 1)))
+            Thread.sleep(400)
+            assertNotNull(prompt())
+            prompt()!!.notification.actions.single().actionIntent.send()
+            ui.waitUntil(10000) { runBlocking { store.alarm(alarm.id)?.checkAt == 0L } }
+            assertEquals(alarm.copy(checkAt = 0), runBlocking { store.alarm(alarm.id) })
+            val missed = alarm.copy(checkAt = now() - 61000)
+            runBlocking { store.save(missed) }
+            deliver(missed)
+            ui.waitUntil(10000) { Ringer.ringing.value == alarm.label }
+            assertEquals(0, Ringer.controls.value!!.checkMinutes)
+            assertFalse(Ringer.controls.value!!.canSnooze)
+            ctx.startService(Intent(ctx, Ringer::class.java).setAction(Ringer.DISMISS))
+            ui.waitUntil(10000) { Ringer.ringing.value == null }
+            assertEquals(alarm.copy(checkAt = 0), runBlocking { store.alarm(alarm.id) })
+        } finally {
+            ctx.stopService(Intent(ctx, Ringer::class.java))
+            runBlocking { ctx.change(alarm, true) }
         }
     }
 

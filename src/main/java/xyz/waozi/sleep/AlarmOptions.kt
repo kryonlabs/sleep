@@ -70,6 +70,10 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
         Text("Wake-up challenge", Modifier.weight(1f))
         Switch(w.challenge, { update(w.copy(challenge = it)) })
     }
+    Choices("Check after dismissal", w.checkMinutes, listOf(0, 2, 5, 10, 15), { if (it == 0) "Off" else "$it min" }) {
+        update(w.copy(checkMinutes = it))
+    }
+    if (w.checkMinutes > 0) Text("Confirm you’re awake within one minute of the notification or the alarm will ring once more.", color = dim)
     if (w.challenge) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (mode in listOf("Math", "Memory", "Typing")) {
