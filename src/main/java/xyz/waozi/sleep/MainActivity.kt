@@ -47,22 +47,6 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.map
 
-private val night = Color(0xff0e1121)
-private val panel = Color(0xff1c2037)
-internal val lilac = Color(0xffc2bcff)
-internal val mint = Color(0xff89dfd1)
-internal val dim = Color(0xffacb0cb)
-private val sleepColors =
-    darkColorScheme(
-        primary = lilac,
-        onPrimary = Color(0xff242047),
-        background = night,
-        surface = panel,
-        surfaceContainer = panel,
-        secondaryContainer = Color(0xff3d3b64),
-        secondary = mint,
-    )
-
 private const val OPEN_DIARY = "xyz.waozi.sleep.OPEN_DIARY"
 private const val OPEN_RELAX = "xyz.waozi.sleep.OPEN_RELAX"
 
@@ -93,7 +77,7 @@ class MainActivity : ComponentActivity() {
             incoming = intent
             app.scope.launch(Dispatchers.IO) { applicationContext.publishShortcuts() }
         }
-        setContent { MaterialTheme(colorScheme = sleepColors) { SleepHome(incoming) { incoming = null } } }
+        setContent { SleepTheme { SleepHome(incoming) { incoming = null } } }
     }
 }
 
@@ -127,6 +111,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     var suggested by rememberSaveable { mutableStateOf<Wake?>(null) }
     val edit = editingId?.let { id -> if (id == 0) suggested ?: Wake(0, 420) else wakes.find { it.id == id } }
     var dreams by rememberSaveable { mutableStateOf(false) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var addingNight by rememberSaveable { mutableStateOf(false) }
@@ -216,22 +201,24 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            NavigationBar(containerColor = panel) {
+            NavigationBar(containerColor = Color(0xff11182d), tonalElevation = 0.dp) {
                 tabs.forEachIndexed { index, pair ->
                     NavigationBarItem(
                         selected = page == index,
                         onClick = { page = index; scope.launch { scroll.scrollToItem(0) } },
                         icon = { Icon(pair.second, null) },
-                        label = { Text(pair.first) },
+                        label = { Text(pair.first, maxLines = 1, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = night, indicatorColor = lilac,
+                            selectedTextColor = lilac, unselectedIconColor = dim, unselectedTextColor = dim),
                     )
                 }
             }
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xff1a2040), night, night))).padding(padding),
             state = scroll,
-            contentPadding = PaddingValues(20.dp, 18.dp),
+            contentPadding = PaddingValues(16.dp, 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
@@ -241,10 +228,10 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             day(stamp).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),
                             color = dim,
                         )
-                        Text(tabs[page].first, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tabs[page].first, fontSize = 35.sp, lineHeight = 42.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
                     }
                     if (page == 2) IconButton({ dreams = true }) {
-                        Icon(Icons.Rounded.Cloud, "Dream diary")
+                        Icon(Icons.Rounded.AutoAwesome, "Dream diary", tint = dawn)
                     }
                     if (page == 2) IconButton({ searching = !searching; query = "" }) {
                         Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search diary")
@@ -278,7 +265,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                     .padding(2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.Alarm, null, tint = mint)
+                                Emblem(Icons.Rounded.Alarm, dawn)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("Next alarm", color = dim)
@@ -350,10 +337,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     item { CalendarAlarms { suggested = it; editingId = 0 } }
                     if (wakes.isEmpty())
                         item {
-                            Text(
-                                "No alarms yet. Choose a wake-up time for one morning or repeat it on selected days.",
-                                color = dim,
-                            )
+                            EmptyPanel(Icons.Rounded.Alarm, "No alarms yet", "Choose a wake-up time for one morning or repeat it on selected days.")
                         }
                     items(wakes, key = { it.id }) { wake ->
                         CardBox {
@@ -398,18 +382,40 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                 }
                 3 -> item { CardBox { WindDown() } }
                 4 -> {
-                    item { CardBox {
-                        Text("Sleep goal", style = MaterialTheme.typography.titleMedium)
-                        TextButton({ target = true }) { Text(duration(goal.toLong())) }
-                        TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Notification settings") }
-                    } }
-                    item { BedtimeOptions(::withNotifications) }
-                    item { DiaryFiles(history) }
-                    item { CloudBackupSettings() }
-                    item { HealthSettings() }
-                    item { AutoSleepSettings() }
-                    item { AutomationSettings() }
+                    item("settings-search") {
+                        OutlinedTextField(settingsQuery, { settingsQuery = it }, Modifier.fillMaxWidth(),
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            placeholder = { Text("Search settings") }, singleLine = true,
+                            trailingIcon = { if (settingsQuery.isNotEmpty()) IconButton({ settingsQuery = "" }) {
+                                Icon(Icons.Rounded.Close, "Clear settings search")
+                            } })
+                    }
+                    val matches = SettingSection.entries.filter { it.matches(settingsQuery) }
+                    if (matches.isEmpty()) item { EmptyPanel(Icons.Rounded.Search, "No settings found", "Try a different search.") }
+                    for ((group, sections) in matches.groupBy { it.group }) {
+                        item(group) { SectionLabel(group) }
+                        for (section in sections) item(section.name) {
+                            when (section) {
+                                SettingSection.GOAL -> CardBox {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Emblem(Icons.Rounded.TrackChanges, lilac)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Sleep goal", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                        TextButton({ target = true }) { Text(duration(goal.toLong())) }
+                                    }
+                                    TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Notification settings") }
+                                }
+                                SettingSection.BEDTIME -> BedtimeOptions(::withNotifications)
+                                SettingSection.FILES -> DiaryFiles(history)
+                                SettingSection.BACKUPS -> CloudBackupSettings()
+                                SettingSection.HEALTH -> HealthSettings()
+                                SettingSection.AUTO -> AutoSleepSettings()
+                                SettingSection.HUE -> HueSettings()
+                                SettingSection.EVENTS -> AutomationSettings()
+                            }
+                        }
+                    }
                 }
                 2 -> {
                     if (searching) item {
@@ -434,10 +440,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     }
                     if (history.isEmpty())
                         item {
-                            Text(
-                                "Your first night will appear here after you finish tracking.",
-                                color = dim,
-                            )
+                            EmptyPanel(Icons.Rounded.NightsStay, "Your sleep diary", "Track a night or log sleep manually to see your history here.")
                         }
                     items(visible, key = { it.start }) { entry -> DiaryEntry(entry, store) { editingNight = entry.start } }
                 }
@@ -517,7 +520,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
 @Composable
 internal fun CardBox(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(panel, RoundedCornerShape(24.dp)).padding(20.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xff202947), panel)))
+            .border(1.dp, Color(0x18c8d4ff), RoundedCornerShape(24.dp)).padding(18.dp),
         content = content,
     )
 }
@@ -529,48 +534,10 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
             .clip(RoundedCornerShape(30.dp))
             .background(Brush.verticalGradient(listOf(Color(0xff292954), Color(0xff494983))))
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            for (i in 1..47) drawCircle(
-                Color.White.copy(alpha = .22f + (i % 4) * .1f),
-                (i % 3 + 1) * .56.dp.toPx(),
-                Offset(w * ((i * 71) % 101) / 101, h * ((i * 41) % 89) / 100),
-            )
-            val center = Offset(.79f * w, .23f * h)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(Color(0x44ffe6ae), Color.Transparent),
-                    center,
-                    w * .24f,
-                ),
-                w * .24f,
-                center,
-            )
-            val r = min(w * .105f, h * .15f)
-            val moon = Path().apply { addOval(Rect(center, r)) }
-            val shade =
-                Path().apply { addOval(Rect(center + Offset(r * .48f, -r * .31f), r * .89f)) }
-            drawPath(Path.combine(PathOperation.Difference, moon, shade), Color(0xffffdfad))
-            for (i in 0..2) {
-                val ridge =
-                    Path().apply {
-                        moveTo(0f, h)
-                        lineTo(0f, h * (.58f + i * .1f))
-                        cubicTo(
-                            w * .32f,
-                            h * (.24f + i * .21f),
-                            w * .59f,
-                            h * (.9f - i * .07f),
-                            w,
-                            h * (.43f + i * .12f),
-                        )
-                        lineTo(w, h)
-                        close()
-                    }
-                drawPath(ridge, listOf(Color(0xff424477), Color(0xff34365f), Color(0xff252944))[i])
-            }
-        }
+        Image(androidx.compose.ui.res.painterResource(R.drawable.lakeside), null, Modifier.matchParentSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x22050c23),
+            .57f to Color.Transparent, .82f to Color(0xab070e23), 1f to Color(0xff070e23))))
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Text(
                 if (active == null && sonarBusy) "Calibrating sonar" else if (active == null) "Local time"
@@ -579,12 +546,12 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
             )
             Text(
                 active?.let { duration(it.minutes(stamp)) } ?: clock(stamp).format(timeFormat),
-                fontSize = 46.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 52.sp, lineHeight = 60.sp, letterSpacing = (-1.8).sp,
+                fontWeight = FontWeight.Light,
             )
             Text("Goal  ·  ${duration(goal.toLong())}", color = Color(0xffe0dcff))
-            Spacer(Modifier.height(72.dp))
-            Button(click, Modifier.fillMaxWidth().height(54.dp)) {
+            Spacer(Modifier.height(96.dp))
+            Button(click, Modifier.fillMaxWidth().heightIn(min = 54.dp), colors = ButtonDefaults.buttonColors(containerColor = if (active == null) lilac else dawn, contentColor = night)) {
                 Icon(if (active == null && !sonarBusy) Icons.Rounded.Bedtime else Icons.Rounded.Stop, null)
                 Text(if (active == null && sonarBusy) "  Cancel calibration" else if (active == null) "  Start sleep" else "  Finish sleep", fontSize = 17.sp)
             }
@@ -592,7 +559,8 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
             Text(
                 if (active?.sonar ?: monitorPreference("sonar")) "Place the phone beside the bed with its speaker and microphone unobstructed."
                 else "Place your phone on the mattress to record movement.",
-                color = dim,
+                color = Color(0xffd2d9ef),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )
@@ -619,8 +587,9 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
             days.forEachIndexed { i, date ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        Modifier.width(20.dp)
-                            .height(76.dp)
+                        Modifier.width(22.dp)
+                            .semantics { contentDescription = "$date · ${duration(totals[i])}" }
+                            .height(86.dp)
                             .clip(CircleShape)
                             .background(Color(0xff303451)),
                         contentAlignment = Alignment.BottomCenter,
@@ -628,7 +597,7 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
                         Box(
                             Modifier.fillMaxWidth()
                                 .fillMaxHeight(totals[i].toFloat() / max)
-                                .background(if (totals[i] >= goal) mint else lilac, CircleShape)
+                                .background(Brush.verticalGradient(if (totals[i] >= goal) listOf(mint, Color(0xff448b9c)) else listOf(lilac, Color(0xff7967c8))), CircleShape)
                         )
                     }
                     Text(
@@ -841,7 +810,7 @@ class RingingActivity : ComponentActivity() {
         setContent {
             val label by Ringer.ringing.collectAsStateWithLifecycle()
             LaunchedEffect(label) { if (label == null) finish() }
-            MaterialTheme(colorScheme = sleepColors) {
+            SleepTheme {
                 Column(
                     Modifier.fillMaxSize().background(night).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

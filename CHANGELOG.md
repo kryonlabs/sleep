@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Explore the redesigned night theme, search settings and choose sound mixes for drizzle, coast or storm.
+- Pair a Philips Hue bridge and brighten selected lights gradually before alarms.
+
 - Keep a private dream diary and optionally write an entry to dismiss an alarm.
 - Open alarms, the diary and sleep sounds from launcher shortcuts. Keep saving notes after leaving the diary.
 - Track overnight movement and timed naps, with optional local noise clips, playback and review of possible snores.

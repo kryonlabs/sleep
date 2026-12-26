@@ -24,3 +24,9 @@ flock -u 8
 result=$(adb_moto shell am instrument -w "$@" "$package.test/androidx.test.runner.AndroidJUnitRunner")
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Eq '^OK \([1-9][0-9]* tests?\)'
+if [ "${SLEEP_PREVIEWS:-}" = 1 ]; then
+    mkdir -p build/reports/screens
+    for tab in Tonight Alarms Diary Relax Settings; do
+        adb_moto exec-out run-as "$package" cat "files/screen-$tab.png" > "build/reports/screens/$tab.png"
+    done
+fi

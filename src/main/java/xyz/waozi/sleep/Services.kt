@@ -44,6 +44,7 @@ private fun Context.schedule(w: Wake, after: Long = now()) {
         val due = if (w.snooze != 0L) w.snooze else w.next(after)
         scheduler.setAlarmClock(AlarmManager.AlarmClockInfo(due, home()), trigger(w, due))
     }
+    Hue.schedule(this, w, after)
 }
 
 suspend fun Context.change(w: Wake, delete: Boolean = false) =
@@ -107,6 +108,7 @@ private suspend fun Context.ring(w: Wake, due: Long) = withContext(NonCancellabl
             .putExtra("occurrence", next.skipUntil)
             .putExtra("wake", next)
     )
+    Hue.wake(this@ring)
     app.store.save(next)
     schedule(next)
 }
