@@ -252,6 +252,7 @@ internal object Heart {
     private fun disconnect() {
         val gatt = connection
         connection = null
+        stream.interrupt()
         batteryAtConnect.value = null
         runCatching { gatt?.disconnect() }
         runCatching { gatt?.close() }
@@ -278,48 +279,44 @@ internal object Heart {
     }
 
     private class Listener(val context: Context) : BluetoothGattCallback() {
-        private var pendingBattery: BluetoothGattCharacteristic? = null
-        private var connected = false
+        private val session = HeartGatt<BluetoothGattCharacteristic, BluetoothGattDescriptor>(stream)
         private fun current(gatt: BluetoothGatt, block: () -> Unit) = synchronized(Heart) {
             if (gatt === connection) try { block() } catch (_: SecurityException) {
                 report("Allow Nearby devices to reconnect.")
             }
         }
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = current(gatt) {
-            stream.interrupt()
-            pendingBattery = null
-            batteryAtConnect.value = null
-            connected = newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS
-            if (connected) {
-                if (!gatt.discoverServices()) report("Couldn’t read monitor services.")
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) report("Monitor disconnected")
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                if (session.connected { gatt.discoverServices() } == false) report("Couldn’t read monitor services.")
+            } else {
+                session.disconnected()
+                batteryAtConnect.value = null
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) report("Monitor disconnected")
+            }
         }
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = current(gatt) {
-            if (!connected) return@current
-            val characteristic = gatt.getService(heartService)?.getCharacteristic(measurement)
+            val characteristic = if (status == BluetoothGatt.GATT_SUCCESS)
+                gatt.getService(heartService)?.getCharacteristic(measurement) else null
             val descriptor = characteristic?.getDescriptor(notifications)
-            val subscribed = status == BluetoothGatt.GATT_SUCCESS && characteristic != null && descriptor != null &&
-                gatt.setCharacteristicNotification(characteristic, true) &&
-                if (Build.VERSION.SDK_INT >= 33) gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
-                else {
-                    descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    gatt.writeDescriptor(descriptor)
-                }
-            if (!subscribed) report("Monitor couldn’t share heart rate.")
+            val queued = session.discovered(characteristic, descriptor) { target, cccd ->
+                gatt.setCharacteristicNotification(target, true) &&
+                    if (Build.VERSION.SDK_INT >= 33) gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+                    else {
+                        cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        gatt.writeDescriptor(cccd)
+                    }
+            }
+            if (queued == false) report("Monitor couldn’t share heart rate.")
         }
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = current(gatt) {
-            if (!connected || descriptor.characteristic.uuid != measurement || descriptor.uuid != notifications) return@current
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                report("Check monitor pairing.")
-                return@current
+            val subscribed = session.written(descriptor, status == BluetoothGatt.GATT_SUCCESS) {
+                report("Connected · waiting for a reading")
+                // Android allows one outstanding GATT request. Subscribe before reading optional battery data.
+                gatt.getService(batteryService)?.getCharacteristic(batteryLevel)?.takeIf {
+                    it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 && gatt.readCharacteristic(it)
+                }
             }
-            if (Heart.status.value?.savedAt == null) report("Connected · waiting for a reading")
-            // Android allows one outstanding GATT request. Subscribe before reading optional battery data.
-            val level = gatt.getService(batteryService)?.getCharacteristic(batteryLevel) ?: return@current
-            if (level.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) {
-                pendingBattery = level
-                if (!gatt.readCharacteristic(level)) pendingBattery = null
-            }
+            if (subscribed == false) report("Check monitor pairing.")
         }
         override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             receiveBattery(gatt, characteristic, characteristic.value, status)
@@ -328,20 +325,18 @@ internal object Heart {
             receiveBattery(gatt, characteristic, value, status)
         }
         private fun receiveBattery(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int) = current(gatt) {
-            if (!connected || characteristic !== pendingBattery) return@current
-            pendingBattery = null
-            if (status == BluetoothGatt.GATT_SUCCESS && value != null) batteryAtConnect.value = monitorBattery(value)
+            session.battery(characteristic, status == BluetoothGatt.GATT_SUCCESS, value)?.let { batteryAtConnect.value = it }
         }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            characteristic.value?.let { onCharacteristicChanged(gatt, characteristic, it) }
+            receiveMeasurement(gatt, characteristic, characteristic.value)
         }
-        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = current(gatt) {
-            if (!connected || characteristic.uuid != measurement) return@current
-            val reading = heartMeasurement(value) ?: run {
-                stream.interrupt()
-                if (value.isNotEmpty() && value[0].toInt() and 6 == 4) report("Check heart monitor contact.")
-                return@current
-            }
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            receiveMeasurement(gatt, characteristic, value)
+        }
+        private fun receiveMeasurement(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?) = current(gatt) {
+            val reading = session.changed(characteristic, value) {
+                if (value != null && value.isNotEmpty() && value[0].toInt() and 6 == 4) report("Check heart monitor contact.")
+            } ?: return@current
             val bpm = reading.bpm
             if (preview != null) {
                 val intervals = if (reading.rr.any { it in 205..2048 }) " · beat intervals detected" else ""
@@ -379,5 +374,67 @@ internal fun chartIndices(data: HeartNight, duration: Long, width: Int): List<In
         if (later > earlier) add(later)
         if (next - 1 > later) add(next - 1)
         first = next
+    }
+}
+
+// One listener can auto-reconnect on the same GATT. Only objects from the latest
+// discovery belong to this subscription. Heart serializes callbacks and requests.
+internal class HeartGatt<C : Any, D : Any>(private val stream: HeartStream) {
+    private enum class Phase { DISCONNECTED, DISCOVERING, WRITING, SUBSCRIBED, FAILED }
+    private var phase = Phase.DISCONNECTED
+    private var measurement: C? = null
+    private var pendingWrite: D? = null
+    private var pendingBattery: C? = null
+
+    // Null means the callback was out of order and must not change monitor status.
+    fun connected(discover: () -> Boolean): Boolean? {
+        if (phase != Phase.DISCONNECTED) return null
+        stream.interrupt()
+        phase = Phase.FAILED
+        if (!discover()) return false
+        phase = Phase.DISCOVERING
+        return true
+    }
+
+    fun disconnected() {
+        phase = Phase.DISCONNECTED
+        measurement = null
+        pendingWrite = null
+        pendingBattery = null
+        stream.interrupt()
+    }
+
+    fun discovered(characteristic: C?, descriptor: D?, subscribe: (C, D) -> Boolean): Boolean? {
+        if (phase != Phase.DISCOVERING) return null
+        phase = Phase.FAILED
+        if (characteristic == null || descriptor == null || !subscribe(characteristic, descriptor)) return false
+        measurement = characteristic
+        pendingWrite = descriptor
+        phase = Phase.WRITING
+        return true
+    }
+
+    fun written(descriptor: D, success: Boolean, readBattery: () -> C?): Boolean? {
+        if (phase != Phase.WRITING || descriptor !== pendingWrite) return null
+        pendingWrite = null
+        phase = if (success) Phase.SUBSCRIBED else Phase.FAILED
+        if (success) pendingBattery = readBattery()
+        return success
+    }
+
+    fun battery(characteristic: C, success: Boolean, value: ByteArray?): Int? {
+        if (characteristic !== pendingBattery) return null
+        pendingBattery = null
+        return if (success && value != null) monitorBattery(value) else null
+    }
+
+    fun changed(characteristic: C, value: ByteArray?, invalid: () -> Unit = {}): HeartMeasurement? {
+        if (phase != Phase.SUBSCRIBED || characteristic !== measurement) return null
+        val reading = value?.let(::heartMeasurement)
+        if (reading == null) {
+            stream.interrupt()
+            invalid()
+        }
+        return reading
     }
 }
