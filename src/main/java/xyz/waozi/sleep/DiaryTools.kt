@@ -65,6 +65,14 @@ fun Review(entry: Night, store: Store) {
 internal fun normalizeTags(text: String) = text.lowercase().split(Regex("[\\s,#]+"))
     .filter { it.isNotEmpty() }.map { "#$it" }.toSet()
 
+// Verify exactly the fields in diary format 1. Imported health data stays on the phone.
+internal fun verifyDiary(input: InputStream, entries: List<Night>): Int {
+    val expected = entries.filter { it.end > it.start }.map { it.copy(importedStages = "", importedHeart = "") }
+    val saved = readDiary(input)
+    check(saved == expected) { "Backup contents differ from the exported diary" }
+    return saved.size
+}
+
 internal fun writeDiary(output: OutputStream, entries: List<Night>) {
     output.bufferedWriter().use { writer ->
         writer.appendLine("Sleep diary 1")
@@ -104,7 +112,8 @@ fun DiaryFiles(history: List<Night>) {
                 withContext(Dispatchers.IO) {
                     if (action == DiaryTransfer.Save) {
                         writeDiary(requireNotNull(ctx.contentResolver.openOutputStream(uri, "wt")), history)
-                        "Saved ${history.size} entries"
+                        val count = verifyDiary(requireNotNull(ctx.contentResolver.openInputStream(uri)), history)
+                        "Verified $count entries"
                     } else {
                         val input = requireNotNull(ctx.contentResolver.openInputStream(uri))
                         val rows = when (action) {
@@ -120,7 +129,7 @@ fun DiaryFiles(history: List<Night>) {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 when (action) {
-                    DiaryTransfer.Save -> "Could not save. Check storage and try again."
+                    DiaryTransfer.Save -> "Could not verify the exported file. Keep your previous backup and check folder access and storage."
                     DiaryTransfer.SleepAndroid -> "Check the dates, time zones and format of the Sleep as Android export."
                     DiaryTransfer.Plees -> "Choose a Plees CSV with Pretty backup off. Check for unfinished or overlapping nights."
                     DiaryTransfer.Restore -> "Cannot restore. Choose a valid Sleep diary backup."
@@ -136,7 +145,7 @@ fun DiaryFiles(history: List<Night>) {
         Text("Diary backup", style = MaterialTheme.typography.titleMedium)
         Text("Includes dates, movement, notes, ratings and tags. Audio stays on this phone. Restoring keeps existing nights.", color = dim)
         Row {
-            TextButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.isNotEmpty()) { Text("Export diary") }
+            TextButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.any { it.end > it.start }) { Text("Export diary") }
             TextButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
         }
         HorizontalDivider()

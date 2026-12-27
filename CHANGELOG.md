@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verify manual diary exports and correctly check daily backups of nights with private imported health data.
 - Practice the offline Smile challenge or use it to dismiss an alarm with the front camera.
 - Check a heart monitor before bed, see its battery level when available and inspect every saved reading.
 - Compare nightly heart rate and RMSSD over 30, 90 or 365 days.
@@ -11,7 +12,7 @@
 
 - Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
 - Select the nearest heart rate reading on the slider and view a night’s Health Connect readings separately for each source app.
-- Browse by category and practice all 19 wake-up challenges in the alarm editor, including Typed math and Emoji memory.
+- Browse by category and practice all 20 wake-up challenges in the alarm editor, including Typed math and Emoji memory.
 - Keep the next sound level intact when monitoring resumes after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
 - Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.

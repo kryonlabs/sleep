@@ -101,8 +101,7 @@ internal suspend fun Context.saveSnapshot(tree: Uri) = writes.withLock {
             currentCoroutineContext().ensureActive()
             if (backupTree != tree) return@withLock
             writeDiary(contentResolver.openOutputStream(document, "w") ?: throw IOException(), rows)
-            val verified = readDiary(contentResolver.openInputStream(document) ?: throw IOException())
-            if (verified != rows) throw IOException()
+            verifyDiary(contentResolver.openInputStream(document) ?: throw IOException(), rows)
             "Verified ${rows.size} nights · ${day(now())} ${clock(now()).format(timeFormat)}"
         }
     } catch (e: CancellationException) {

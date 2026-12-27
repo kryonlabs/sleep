@@ -6,11 +6,31 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CloudBackupRestoreTest {
+    @Test fun verifyExportIgnoresOnlyPrivateHealthFieldsAndActiveNights() {
+        val night = Night(100, 200, "AZ", "Rain 🌧", 4, "#travel", true,
+            importedStages = "100,150,4", importedHeart = "10,75")
+        val entries = listOf(night, Night(300))
+        val output = ByteArrayOutputStream()
+        writeDiary(output, entries)
+        val text = output.toString("UTF-8")
+        assertFalse(text.contains(night.importedHeart))
+        assertFalse(text.contains(night.importedStages))
+        assertEquals(1, verifyDiary(text.byteInputStream(), entries))
+        assertThrows(IllegalStateException::class.java) {
+            verifyDiary(text.replace("Rain", "Sun").byteInputStream(), entries)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            verifyDiary("Sleep diary 1\n".byteInputStream(), entries)
+        }
+    }
+
     @Test fun versionedDiaryRoundTripPreservesPrivateFieldsAndSkipsExistingNights() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(InstrumentationRegistry.getInstrumentation().targetContext,
             SleepDb::class.java).build()
