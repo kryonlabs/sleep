@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HeartTest {
+    @Test fun allFlagBytesAtEveryShortPacketLength() {
+        // Base flags, rate, header length and little-endian RR words for this payload.
+        val expected = mutableMapOf<Pair<Int, Int>, HeartMeasurement>()
+        fun layout(flags: Int, rate: Int, header: Int, vararg intervals: Int) {
+            for (contact in listOf(0, 2, 6)) {
+                expected[flags + contact to header] = HeartMeasurement(rate, emptyList())
+                for (n in 1..intervals.size) {
+                    expected[flags + contact + 16 to header + 2 * n] = HeartMeasurement(rate, intervals.take(n))
+                }
+            }
+        }
+        layout(0, 40, 2, 513, 1027, 1541, 2055)
+        layout(1, 296, 3, 770, 1284, 1798)
+        layout(8, 40, 4, 1027, 1541, 2055)
+        layout(9, 296, 5, 1284, 1798)
+        for (flags in 0..255) for (length in 1..10) {
+            val payload = byteArrayOf(flags.toByte(), 40, 1, 2, 3, 4, 5, 6, 7, 8).copyOf(length)
+            assertEquals("flags=$flags length=$length", expected[flags to length], heartMeasurement(payload))
+        }
+    }
+
     @Test fun staleReadingsNeverLookLive() {
         val reading = MonitorStatus("64 bpm · recording", 1000)
         assertEquals(reading.message, reading.label(30999))
