@@ -56,7 +56,7 @@ object SleepAudio {
     }
 
     @SuppressLint("MissingPermission") // Checked on the worker immediately before opening the mic.
-    private fun CoroutineScope.capture(context: Context, start: Long) {
+    private suspend fun CoroutineScope.capture(context: Context, start: Long) {
         check(enabled(context))
         val channel = AudioFormat.CHANNEL_IN_MONO
         val format = AudioFormat.ENCODING_PCM_16BIT
@@ -75,11 +75,8 @@ object SleepAudio {
             }
             try {
                 while (isActive) {
-                    var offset = 0
-                    while (offset < samples.size && isActive) {
-                        val read = recorder.read(samples, offset, samples.size - offset)
-                        check(read > 0)
-                        offset += read
+                    transferPcm(samples.size, sampleRate) { offset, remaining ->
+                        recorder.read(samples, offset, remaining, AudioRecord.READ_NON_BLOCKING)
                     }
                     synchronized(files) { if (isActive) log.add(now() - 100, samples) }
                 }

@@ -104,7 +104,7 @@ class WindDownService : Service() {
         } finally { player.release() }
     }
 
-    private fun CoroutineScope.play(end: Long, fade: Int) {
+    private suspend fun CoroutineScope.play(end: Long, fade: Int) {
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val channel = AudioFormat.CHANNEL_OUT_STEREO
         val minimum = AudioTrack.getMinBufferSize(mixRate, channel, encoding)
@@ -133,11 +133,8 @@ class WindDownService : Service() {
                 val gain = fadeGain(left, fade)
                 synth.render(mono, mix.value, gain)
                 tones.mix(mono, block, difference.value, gain)
-                var offset = 0
-                while (offset < block.size && isActive) {
-                    val n = track.write(block, offset, block.size - offset)
-                    check(n > 0)
-                    offset += n
+                transferPcm(block.size, mixRate * 2) { offset, remaining ->
+                    track.write(block, offset, remaining, AudioTrack.WRITE_NON_BLOCKING)
                 }
             }
         } finally {

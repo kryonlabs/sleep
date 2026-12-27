@@ -113,12 +113,8 @@ object Sonar {
                     track.play()
                     val frame = ShortArray(sonarFrame)
                     suspend fun read(): Echo {
-                        var offset = 0
-                        while (offset < frame.size) {
-                            currentCoroutineContext().ensureActive()
-                            val count = recorder.read(frame, offset, frame.size - offset)
-                            check(count > 0)
-                            offset += count
+                        transferPcm(frame.size, sonarRate) { offset, remaining ->
+                            recorder.read(frame, offset, remaining, AudioRecord.READ_NON_BLOCKING)
                         }
                         requireRoute(!rerouted.get() && track.routedDevice?.id == speaker!!.id && recorder.routedDevice?.id == mic!!.id)
                         return SonarSignal.measure(frame)
