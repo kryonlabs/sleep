@@ -99,7 +99,7 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
                 }
             }
         }
-        if (kind !in listOf("QR", "NFC") || w.puzzle.substringAfter(':', "").isNotEmpty()) {
+        if (!needsPairing(w.puzzle)) {
             ChallengePractice(w.puzzle)
         }
         if (kind == "Smile") Text("Smile at the front camera to dismiss. Detection works offline. No photos are saved. Try it before setting the alarm.", color = dim)
@@ -107,9 +107,15 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
         if (kind == "Emoji memory") Text("Study the grid, hide the emoji, then find three by position. A mistake restarts the round.", color = dim)
         if (kind == "Numbers") Text("Tap 1 through 9 in order on a shuffled grid. A wrong tap restarts the count.", color = dim)
         if (kind == "Dream diary") Text("Write at least 10 letters or digits to dismiss. The entry is saved in your local dream diary.", color = dim)
-        if (kind == "QR" || kind == "NFC") {
-            Text("Keep the original ${if (kind == "QR") "QR code" else "NFC tag"} available. You must scan it again to dismiss. Only a fingerprint is saved.", color = dim)
-            if (w.puzzle == kind) ScanChallenge(kind, "") { update(w.copy(puzzle = "$kind:$it")) }
+        if (kind in scanChallenges) {
+            val item = when (kind) {
+                "QR" -> "QR code"
+                "Barcode" -> "barcode"
+                else -> "NFC tag"
+            }
+            if (kind == "Barcode") Text("Use EAN-13, EAN-8, UPC-A, UPC-E, Code 128 or Code 39.", color = dim)
+            Text("Keep the original $item available. You must scan it again to dismiss. Only a fingerprint is saved.", color = dim)
+            if (needsPairing(w.puzzle)) ScanChallenge(kind, "") { update(w.copy(puzzle = "$kind:$it")) }
             else TextButton({ update(w.copy(puzzle = kind)) }) { Text("Paired · scan a different one") }
         }
     }
@@ -198,7 +204,7 @@ private fun ChallengeContent(
         "Pairs" -> PairsChallenge(sequence) { change(sequence) }
         "Maze" -> MazeChallenge(sequence) { change(sequence) }
         "Piano" -> PianoChallenge(sequence, answer) { change(it) }
-        "NFC", "QR" -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { change(it) }
+        in scanChallenges -> if (answer.isEmpty()) ScanChallenge(kind, sequence) { change(it) }
             else Text("Matched", color = mint)
         "Sheep" -> SheepChallenge(sequence, answer) { change(it) }
         "Memory" -> MemoryChallenge(sequence, answer) { change(it) }

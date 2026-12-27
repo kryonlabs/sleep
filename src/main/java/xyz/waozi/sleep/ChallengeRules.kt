@@ -1,9 +1,14 @@
 package xyz.waozi.sleep
 
+internal val scanChallenges = listOf("QR", "Barcode", "NFC")
+
+internal fun needsPairing(puzzle: String) =
+    puzzle.substringBefore(':') in scanChallenges && puzzle.substringAfter(':', "").isEmpty()
+
 internal val challengeGroups = linkedMapOf(
     "Focus" to listOf("Math", "Typed math", "Memory", "Emoji memory", "Numbers", "Odd one out", "Typing"),
     "Games" to listOf("Sheep", "Maze", "Piano", "Flags", "Pairs", "Tiles"),
-    "Get moving" to listOf("Walk", "Shake", "Light", "Smile", "QR", "NFC"),
+    "Get moving" to (listOf("Walk", "Shake", "Light", "Smile") + scanChallenges),
     "Reflection" to listOf("Dream diary")
 )
 
@@ -15,7 +20,7 @@ internal fun challengeSequence(puzzle: String) = when (puzzle.substringBefore(':
     "Odd one out" -> oddGrid()
     "Numbers" -> newNumberGrid()
     "Piano" -> List(5) { (0..6).random() }.joinToString("")
-    "QR", "NFC" -> puzzle.substringAfter(':', "")
+    in scanChallenges -> puzzle.substringAfter(':', "")
     "Sheep" -> (0..8).shuffled().take(3).joinToString("")
     "Memory" -> (1..9).shuffled().take(5).joinToString("")
     "Typing" -> listOf("rise", "sun", "light", "awake", "dawn", "sky", "morning").shuffled().take(3).joinToString(" ")

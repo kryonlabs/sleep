@@ -814,7 +814,7 @@ private fun AlarmEditor(
                             label = w.label.trim().ifBlank { "Wake up" },
                         )
                     )
-                }, enabled = (w.fixedAt == 0L || w.fixedAt > now()) && (!w.challenge || w.puzzle !in listOf("QR", "NFC"))) {
+                }, enabled = (w.fixedAt == 0L || w.fixedAt > now()) && (!w.challenge || !needsPairing(w.puzzle))) {
                     Text("Save alarm")
                 }
             }

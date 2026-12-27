@@ -6,7 +6,7 @@ import org.junit.Test
 class ChallengeRulesTest {
     @Test fun eachChallengeRejectsBlankAnswersAndAcceptsItsSolution() {
         val puzzles = listOf("Math", "Typed math", "Emoji memory", "Numbers", "Odd one out", "Dream diary", "Memory", "Typing", "Shake", "Walk",
-            "Light", "Smile", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "NFC:tag")
+            "Light", "Smile", "Flags", "Pairs", "Tiles", "Sheep", "Maze", "Piano", "QR:paired", "Barcode:paired", "NFC:tag")
         val displayed = challengeGroups.values.flatten()
         assertEquals(puzzles.size, displayed.size)
         assertEquals(puzzles.map { it.substringBefore(':') }.toSet(), displayed.toSet())
@@ -39,7 +39,10 @@ class ChallengeRulesTest {
 
     @Test fun pairedScanAndNumericIntentUseExpectedChallenge() {
         val sum = 12 to 17
-        for (kind in listOf("QR", "NFC")) {
+        for (kind in listOf("QR", "Barcode", "NFC")) {
+            assertTrue(needsPairing(kind))
+            assertTrue(needsPairing("$kind:"))
+            assertFalse(needsPairing("$kind:key"))
             assertFalse(challengeSolved(kind, sum, challengeSequence(kind), ""))
             assertFalse(challengeSolved("$kind:key", sum, challengeSequence("$kind:key"), "other"))
         }

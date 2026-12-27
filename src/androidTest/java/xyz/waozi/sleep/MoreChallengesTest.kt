@@ -2,7 +2,11 @@ package xyz.waozi.sleep
 
 import android.content.Intent
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.*
@@ -27,10 +31,27 @@ class MoreChallengesTest {
         assertFalse(ctx.autoPrefs.contains("since"))
     }
 
+    @Test fun barcodePracticeRequiresPairingInEditor() {
+        val key = scanKey("CODE_39:WAKE42".toByteArray())
+        ui.runOnUiThread { ui.activity.setContent {
+            var alarm by remember { mutableStateOf(Wake(775, 420, challenge = true, puzzle = "Barcode:$key")) }
+            Column(Modifier.verticalScroll(rememberScrollState())) { AlarmOptions(alarm) { alarm = it } }
+        } }
+        ui.onNodeWithText("Barcode").assertIsSelected()
+        ui.onNodeWithText("Try Barcode challenge").performScrollTo().performClick()
+        ui.onNodeWithText("Practice · Barcode").assertExists()
+        ui.onNodeWithText("Challenge complete").assertDoesNotExist()
+        ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithText("Paired · scan a different one").performScrollTo().performClick()
+        ui.onNodeWithText("Try Barcode challenge").assertDoesNotExist()
+        ui.onNodeWithText("QR").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Barcode").assertIsNotSelected()
+    }
+
     @Test fun pairedChallengeRejectsAnotherCode() {
         val ctx = ui.activity
         val key = scanKey("original".toByteArray())
-        for (kind in listOf("QR", "NFC")) {
+        for (kind in listOf("QR", "Barcode", "NFC")) {
             val w = Wake(775, 420, challenge = true, puzzle = "$kind:$key", label = kind,
                 vibrate = false, fadeSeconds = 60)
             try {
