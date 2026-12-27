@@ -126,17 +126,22 @@ class SleepTest {
         ui.onNodeWithContentDescription(monday).performScrollTo().performClick()
         ui.onNodeWithContentDescription("Wake on movement").performScrollTo().performClick()
         ui.onNodeWithContentDescription("Halve each snooze").performScrollTo().performClick()
-        ui.onNodeWithText("15 min total").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Halve each snooze").assertIsOn()
+        ui.onNodeWithText("15 min total").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("15 min total").assertIsSelected()
         ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Morning")
         ui.activityRule.scenario.recreate()
         ui.onNode(hasSetTextAction()).assertTextContains("Morning")
+        ui.onNodeWithContentDescription("Halve each snooze").assertIsOn()
+        ui.onNodeWithText("15 min total").assertIsSelected()
         ui.onNodeWithText("Save alarm").performClick()
         val store = ui.activity.app.store
-        ui.waitUntil(10000) {
-            runBlocking {
-                store.alarms().first().any { it.label == "Morning" && it.smart && it.days == 1 && it.halveSnooze && it.snoozeBudgetMinutes == 15 }
-            }
-        }
+        ui.waitUntil(10000) { runBlocking { store.alarms().first().any { it.label == "Morning" } } }
+        val saved = runBlocking { store.alarms().first().single { it.label == "Morning" } }
+        Assert.assertTrue(saved.smart)
+        Assert.assertEquals(1, saved.days)
+        Assert.assertTrue(saved.halveSnooze)
+        Assert.assertEquals(15, saved.snoozeBudgetMinutes)
         tap("Morning")
         tap("Delete alarm")
         ui.waitUntil(10000) { runBlocking { store.alarms().first().isEmpty() } }

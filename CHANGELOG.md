@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Halve successive snoozes or cap total snooze time separately for each alarm.
+- Halve successive snoozes or cap total snooze time per alarm. Alarm options wrap on narrow screens.
 
 - Pair a barcode and scan it again to practice or dismiss an alarm in portrait or landscape.
 - Verify manual diary exports and correctly check daily backups of nights with private imported health data.
