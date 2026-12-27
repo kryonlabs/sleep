@@ -35,6 +35,7 @@ android {
         }
     }
     if (providers.gradleProperty("motoTest").isPresent) testBuildType = "moto"
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
