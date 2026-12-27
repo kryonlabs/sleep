@@ -132,7 +132,7 @@ fun DiaryFiles(history: List<Night>) {
                     DiaryTransfer.Save -> "Could not verify the exported file. Keep your previous backup and check folder access and storage."
                     DiaryTransfer.SleepAndroid -> "Check the dates, time zones and format of the Sleep as Android export."
                     DiaryTransfer.Plees -> "Choose a Plees CSV with Pretty backup off. Check for unfinished or overlapping nights."
-                    DiaryTransfer.Restore -> "Cannot restore. Choose a valid Sleep diary backup."
+                    DiaryTransfer.Restore -> "Cannot restore. Choose a valid sleep log backup."
                 }
             }
         }
@@ -141,18 +141,24 @@ fun DiaryFiles(history: List<Night>) {
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.Restore) }
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.SleepAndroid) }
     val plees = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, DiaryTransfer.Plees) }
+    var details by rememberSaveable { mutableStateOf(false) }
+    var importing by rememberSaveable { mutableStateOf(false) }
     CardBox {
-        Text("Diary backup", style = MaterialTheme.typography.titleMedium)
-        Text("Includes dates, movement, notes, ratings and tags. Audio stays on this phone. Restoring keeps existing nights.", color = dim)
-        Row {
-            TextButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.any { it.end > it.start }) { Text("Export diary") }
-            TextButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
+        Text("Sleep log backup", style = MaterialTheme.typography.titleMedium)
+        Text("Backups include private notes and aren’t encrypted.", color = dim)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton({ save.launch("Sleep-${LocalDate.now()}.sleep") }, enabled = history.any { it.end > it.start }) { Text("Export") }
+            OutlinedButton({ load.launch(arrayOf("*/*")) }) { Text("Restore") }
         }
-        HorizontalDivider()
-        TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Import Sleep as Android CSV or ZIP") }
-        Text("Imports times, comments, tags, whole-star ratings, paired sleep stages and heart rate. Stages and heart rate stay on this device and are excluded from backups. Audio is excluded.", color = dim)
-        TextButton({ plees.launch(arrayOf("*/*")) }) { Text("Import Plees Tracker CSV") }
-        Text("Turn off Pretty backup in Plees. Imports times, ratings and comments. Wake counts appear in notes.", color = dim)
+        TextButton({ importing = !importing }) { Text(if (importing) "Hide import options" else "Import from another app") }
+        if (importing) {
+            TextButton({ csv.launch(arrayOf("*/*")) }) { Text("Sleep as Android · CSV or ZIP") }
+            Text("Includes times, notes, tags, ratings, stages and heart rate. Audio stays out.", color = dim)
+            TextButton({ plees.launch(arrayOf("*/*")) }) { Text("Plees Tracker · CSV") }
+            Text("Turn off Pretty backup in Plees. Times, ratings and comments transfer. Wake counts appear in notes.", color = dim)
+        }
+        TextButton({ details = !details }) { Text(if (details) "Hide backup details" else "What’s included?") }
+        if (details) Text("Dates, movement, sonar setting, notes, ratings and tags. Audio, heart rate and stages stay on this phone. Restore skips overlapping nights.", color = dim)
         if (result.isNotEmpty()) Text(result, color = mint)
     }
 }

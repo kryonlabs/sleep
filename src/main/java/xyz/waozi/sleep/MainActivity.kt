@@ -53,7 +53,7 @@ private const val OPEN_RELAX = "xyz.waozi.sleep.OPEN_RELAX"
 private fun Context.publishShortcuts() {
     val manager = getSystemService(ShortcutManager::class.java) ?: return
     val actions = listOf(AlarmClock.ACTION_SET_ALARM to "New alarm", AlarmClock.ACTION_SHOW_ALARMS to "Alarms",
-        OPEN_DIARY to "Diary", OPEN_RELAX to "Sleep sounds").take(manager.maxShortcutCountPerActivity)
+        OPEN_DIARY to "Sleep log", OPEN_RELAX to "Sleep sounds").take(manager.maxShortcutCountPerActivity)
     if (manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id to it.shortLabel.toString() } == actions) return
     manager.setDynamicShortcuts(actions.mapIndexed { rank, (action, label) ->
         ShortcutInfo.Builder(this, action).setShortLabel(label).setRank(rank)
@@ -85,11 +85,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun tick(): Long {
+private fun tick(period: Long = 1000L): Long {
     val stamp by
-        produceState(now()) {
+        produceState(now(), period) {
             while (true) {
-                delay(1000)
+                delay(period - now() % period)
                 value = now()
             }
         }
@@ -168,14 +168,19 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
         listOf(
             "Tonight" to Icons.Rounded.Bedtime,
             "Alarms" to Icons.Rounded.Alarm,
-            "Diary" to Icons.Rounded.AutoGraph,
+            "Sleep log" to Icons.Rounded.AutoGraph,
             "Relax" to Icons.Rounded.Spa,
             "Settings" to Icons.Rounded.Settings,
         )
-    val stamp = tick()
-    val active = nights.firstOrNull { it.end == 0L }
-    val history = nights.filter { it.end != 0L }
-    val next = wakes.filter { it.enabled }.minByOrNull { it.next(stamp) }
+    val active = remember(nights) { nights.firstOrNull { it.end == 0L } }
+    val history = remember(nights) { nights.filter { it.end != 0L } }
+    val visible = remember(history, query) { if (query.isBlank()) history else history.filter { it.matches(query) } }
+    val stamp = key(page, nights, wakes) { tick(60_000L) }
+    val next = if (page == 0) remember(wakes, stamp) {
+        wakes.asSequence().filter { it.enabled }.minByOrNull { it.next(stamp) }
+    } else null
+    // Keep the decoded illustration while its lazy item scrolls out of view.
+    val landscape = if (page == 0) androidx.compose.ui.res.painterResource(R.drawable.lakeside) else null
     val scroll = rememberLazyListState()
     LaunchedEffect(incoming) {
         if (incoming != null) {
@@ -238,7 +243,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                         Icon(Icons.Rounded.AutoAwesome, "Dream diary", tint = dawn)
                     }
                     if (page == 2) IconButton({ searching = !searching; query = "" }) {
-                        Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search diary")
+                        Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search sleep log")
                     }
                     IconButton(onClick = { target = true }) {
                         Icon(Icons.Rounded.TrackChanges, "Sleep goal", tint = lilac)
@@ -254,7 +259,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
             when (page) {
                 0 -> {
                     item {
-                        Sky(active, stamp, goal, recording, sonarBusy) {
+                        Sky(active, if (active == null) stamp else tick(), goal, recording, sonarBusy, requireNotNull(landscape)) {
                             val service = Intent(ctx, Tracker::class.java)
                             if (active != null || sonarBusy)
                                 ctx.startForegroundService(service.setAction(Tracker.STOP))
@@ -302,7 +307,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 query = ""
                                 patterns = false
                                 scroll.requestScrollToItem(if (ringing == null) 4 else 5)
-                            }) { Text("Open diary entry") }
+                            }) { Text("Open sleep log entry") }
                         }
                     }
                     if (active == null) item {
@@ -343,7 +348,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                         item {
                             EmptyPanel(Icons.Rounded.Alarm, "No alarms yet", "Choose a wake-up time for one morning or repeat it on selected days.")
                         }
-                    items(wakes, key = { it.id }) { wake ->
+                    items(wakes, key = { it.id }, contentType = { "alarm" }) { wake ->
+                        val alarmTime = if (wake.checkAt > 0 || wake.snooze > 0) tick() else stamp
                         CardBox {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -355,7 +361,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                     Text(repeatText(wake), color = dim)
                                     if (wake.checkAt > 0) {
                                         Text("Wake-up check at ${clock(wake.checkAt).format(timeFormat)}", color = mint)
-                                        if (stamp >= wake.checkAt) TextButton({
+                                        if (alarmTime >= wake.checkAt) TextButton({
                                             ctx.sendBroadcast(ctx.confirmAwake(wake))
                                         }) { Text("I’m awake") }
                                     }
@@ -364,7 +370,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                         TextButton({
                                             save(wake.copy(skipUntil = if (wake.skipUntil > stamp) 0 else wake.next(stamp)))
                                         }) { Text(if (wake.skipUntil > stamp) "Undo skip" else "Skip next") }
-                                    if (wake.snooze > stamp)
+                                    if (wake.snooze > alarmTime)
                                         Text(
                                             "Snoozed until ${clock(wake.snooze).format(timeFormat)}",
                                             color = mint,
@@ -397,8 +403,8 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     val matches = SettingSection.entries.filter { it.matches(settingsQuery) }
                     if (matches.isEmpty()) item { EmptyPanel(Icons.Rounded.Search, "No settings found", "Try a different search.") }
                     for ((group, sections) in matches.groupBy { it.group }) {
-                        item(group) { SectionLabel(group) }
-                        for (section in sections) item(section.name) {
+                        item(group, contentType = "section") { SectionLabel(group) }
+                        for (section in sections) item(section.name, contentType = section) {
                             when (section) {
                                 SettingSection.GOAL -> CardBox {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -427,7 +433,6 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text("Notes, tags or YYYY-MM-DD") }, singleLine = true)
                     }
-                    val visible = if (query.isBlank()) history else history.filter { it.matches(query) }
                     if (searching) item { Text("${visible.size} matching entries", color = mint) }
                     item { SleepTrends(visible, stamp, goal) }
                     if (!searching && history.isNotEmpty()) {
@@ -445,9 +450,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     }
                     if (history.isEmpty())
                         item {
-                            EmptyPanel(Icons.Rounded.NightsStay, "Your sleep diary", "Track a night or log sleep manually to see your history here.")
+                            EmptyPanel(Icons.Rounded.NightsStay, "Your sleep log", "Track a night or log sleep manually to see your history here.")
                         }
-                    items(visible, key = { it.start }) { entry -> DiaryEntry(entry, store) { editingNight = entry.start } }
+                    items(visible, key = { it.start }, contentType = { "night" }) { entry -> DiaryEntry(entry, store) { editingNight = entry.start } }
                 }
             }
         }
@@ -480,7 +485,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                 }
             },
         )
-    val original = history.find { it.start == editingNight }
+    val original = editingNight?.let { start -> history.find { it.start == start } }
     if (addingNight || original != null)
         ManualNight(nights, goal, original, { addingNight = false; editingNight = null }) { entry ->
             scope.launch {
@@ -489,7 +494,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                 if (saved && original != null) clearHealthStages(ctx, original)
                 addingNight = false
                 editingNight = null
-                if (!saved) snack.showSnackbar("The diary changed. Check the times and try again.")
+                if (!saved) snack.showSnackbar("The sleep log changed. Check the times and try again.")
             }
         }
     if (target) {
@@ -533,13 +538,13 @@ internal fun CardBox(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sonarBusy: Boolean, click: () -> Unit) {
+private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sonarBusy: Boolean, landscape: androidx.compose.ui.graphics.painter.Painter, click: () -> Unit) {
     Box(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(30.dp))
             .background(Brush.verticalGradient(listOf(Color(0xff292954), Color(0xff494983))))
     ) {
-        Image(androidx.compose.ui.res.painterResource(R.drawable.lakeside), null, Modifier.matchParentSize(),
+        Image(landscape, null, Modifier.matchParentSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x22050c23),
             .57f to Color.Transparent, .82f to Color(0xab070e23), 1f to Color(0xff070e23))))
@@ -585,7 +590,10 @@ private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sona
 private fun Week(history: List<Night>, goal: Int, stamp: Long) {
     val today = day(stamp)
     val days = (6L downTo 0).map { today.minusDays(it) }
-    val totals = days.map { date -> history.filter { day(it.end) == date }.sumOf { it.minutes() } }
+    val totals = remember(history, today, ZoneId.systemDefault()) {
+        val sums = history.groupingBy { day(it.end) }.fold(0L) { sum, entry -> sum + entry.minutes() }
+        days.map { sums[it] ?: 0L }
+    }
     val logged = totals.filter { it > 0 }
     val max = maxOf(totals.max(), goal.toLong())
     CardBox {

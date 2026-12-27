@@ -36,7 +36,7 @@ fun AutoSleepSettings() {
     }
     CardBox {
         Text("Automatic sleep detection", style = MaterialTheme.typography.titleLarge)
-        Text("Google Play services estimates sleep from phone motion and light. After waking, completed estimates are saved in Diary with the #automatic tag. Overlapping entries are skipped. No microphone or location access is needed. Turning this off keeps existing entries. Delete them in Diary.")
+        Text("Google Play services estimates sleep from phone motion and light. After waking, completed estimates are saved in Sleep log with the #automatic tag. Overlapping entries are skipped. No microphone or location access is needed. Turning this off keeps existing entries. Delete them in Sleep log.")
         Switch(checked = enabled, modifier = Modifier.semantics { contentDescription = "Automatic sleep detection" }, onCheckedChange = { checked ->
             if (checked && !app.autoAllowed) permission.launch(Manifest.permission.ACTIVITY_RECOGNITION)
             else app.configureAuto(checked)

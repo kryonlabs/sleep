@@ -24,7 +24,7 @@ class MoreChallengesTest {
         assertNull(ctx.backupTree)
         for (channel in AutomationChannel.entries) assertFalse(Automation.read(ctx, channel).enabled)
         ui.onNodeWithText("Settings").performClick()
-        for (title in listOf("Daily diary backups", "Health Connect", "Automatic sleep detection", "Automation")) {
+        for (title in listOf("Daily backups", "Health Connect", "Automatic sleep detection", "Automation")) {
             ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(title))
             ui.onNodeWithText(title).assertExists()
         }

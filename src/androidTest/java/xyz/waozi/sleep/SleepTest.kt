@@ -82,7 +82,7 @@ class SleepTest {
         ui.waitUntil(15000) { Tracker.running.value }
         tap("Finish sleep")
         ui.waitUntil(15000) { !Tracker.running.value }
-        ui.onNodeWithText("Diary").performClick()
+        ui.onNodeWithText("Sleep log").performClick()
         ui.onNodeWithText("30 days").performClick().assertIsSelected()
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Phone movement"))
         ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("Quiet night")
@@ -109,7 +109,7 @@ class SleepTest {
         val manager = ctx.getSystemService(android.content.pm.ShortcutManager::class.java)!!
         ui.waitUntil(10000) { manager.dynamicShortcuts.size == 4 }
         val shortcuts = manager.dynamicShortcuts.associate { it.shortLabel.toString() to it.intent!! }
-        for ((shortcut, tab) in listOf("Diary" to "Diary", "Sleep sounds" to "Relax", "Alarms" to "Alarms")) {
+        for ((shortcut, tab) in listOf("Sleep log" to "Sleep log", "Sleep sounds" to "Relax", "Alarms" to "Alarms")) {
             ctx.startActivity(shortcuts.getValue(shortcut))
             ui.waitUntil(10000) { ui.onAllNodes(hasText(tab) and isSelected()).fetchSemanticsNodes().isNotEmpty() }
         }

@@ -10,8 +10,22 @@ import org.junit.Test
 class AppearanceTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun backupDetailsAreOptionalAndImportersRemainReachable() {
+        ui.onNodeWithText("Settings").performClick()
+        ui.onAllNodes(hasSetTextAction())[0].performTextInput("diary restore")
+        ui.onNodeWithText("Sleep log backup").assertExists()
+        ui.onNodeWithText("Restore").assertExists()
+        ui.onNodeWithText("Plees Tracker · CSV").assertDoesNotExist()
+        ui.onNodeWithText("Import from another app").performScrollTo().performClick()
+        ui.onNodeWithText("Sleep as Android · CSV or ZIP").assertHasClickAction()
+        ui.onNodeWithText("Plees Tracker · CSV").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Hide import options").performScrollTo().performClick()
+        ui.onNodeWithText("What’s included?").performScrollTo().performClick()
+        ui.onNodeWithText("Restore skips overlapping nights.", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun browseAndSearch() {
-        for (tab in listOf("Tonight", "Alarms", "Diary", "Relax", "Settings")) {
+        for (tab in listOf("Tonight", "Alarms", "Sleep log", "Relax", "Settings")) {
             ui.onNode(hasText(tab) and hasClickAction()).performClick().assertIsSelected()
             ui.waitForIdle()
             val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()

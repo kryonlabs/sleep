@@ -92,7 +92,7 @@ class AutoSleepReceiver : BroadcastReceiver() {
                     }
                 }
             } catch (_: Exception) {
-                prefs.edit().putString("error", "Could not save detected sleep. Check storage and review your diary.").apply()
+                prefs.edit().putString("error", "Could not save detected sleep. Check storage and review your sleep log.").apply()
             } finally {
                 pending.finish()
             }

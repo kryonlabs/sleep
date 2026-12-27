@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Find nights in Sleep log and open backup or import details only when needed.
+- Reduce repeated clock, artwork and history work while scrolling.
+
 - Halve successive snoozes or cap total snooze time per alarm. Alarm options wrap on narrow screens.
 
 - Pair a barcode and scan it again to practice or dismiss an alarm in portrait or landscape.

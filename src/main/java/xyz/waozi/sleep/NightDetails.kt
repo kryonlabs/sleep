@@ -129,7 +129,7 @@ private fun PatternSummary(data: NightMetrics, goal: Int) {
         TimingProfile(data)
         HorizontalDivider()
         Text("Time recorded by tag", style = MaterialTheme.typography.titleMedium)
-        if (data.tags.isEmpty()) Text("Add tags to diary entries to compare nights.", color = dim)
+        if (data.tags.isEmpty()) Text("Add tags to sleep log entries to compare nights.", color = dim)
         else TagSummary(data.tags)
     }
 }

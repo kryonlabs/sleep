@@ -96,7 +96,7 @@ internal fun Goals(history: List<Night>, minutes: Int, stamp: Long) {
                         for (n in listOf(15, 30, 60)) FilterChip(n == tolerance, { tolerance = n }, { Text("$n min") })
                     }
                 }
-                if (start != null) Text("This replaces the previous goal and its awards. Your diary stays intact.")
+                if (start != null) Text("This replaces the previous goal and its awards. Your sleep log stays intact.")
             }
         }, confirmButton = { TextButton({
             start = today

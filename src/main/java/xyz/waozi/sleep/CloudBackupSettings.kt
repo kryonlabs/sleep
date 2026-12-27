@@ -62,9 +62,11 @@ fun CloudBackupSettings() {
     }
     val pick = rememberLauncherForActivityResult(PickSnapshot()) { restore = it }
     CardBox {
-        Text("Daily diary backups", style = MaterialTheme.typography.titleMedium)
-        Text("Choose a private folder in Android Files. A cloud provider may upload or share these unencrypted files. Each copy includes completed nights, movement, sonar setting, notes, ratings and tags. Audio, heart rate and saved stages stay on this phone.")
-        Text("Sleep keeps folder access and creates a new file now and about once a day. Android may delay backups. Turning off releases access and keeps all files.")
+        Text("Daily backups", style = MaterialTheme.typography.titleMedium)
+        Text("Choose a private folder. Cloud folders may sync unencrypted files.", color = dim)
+        var details by rememberSaveable { mutableStateOf(false) }
+        TextButton({ details = !details }) { Text(if (details) "Hide schedule details" else "How daily backups work") }
+        if (details) Text("Sleep saves a copy now and about once a day. Android may delay it. Turning backups off releases folder access and keeps existing files.", color = dim)
         val folder = tree
         if (folder == null) {
             TextButton(enabled = !busy, onClick = {
@@ -94,10 +96,10 @@ fun CloudBackupSettings() {
     }
     restore?.let { uri ->
         AlertDialog(onDismissRequest = { restore = null }, title = { Text("Restore selected backup?") },
-            text = { Text("Add missing nights to this diary. Existing and overlapping entries are kept unchanged. This does not enable backups.") },
+            text = { Text("Add missing nights to this sleep log. Existing and overlapping entries are kept unchanged. This does not enable backups.") },
             confirmButton = { TextButton(onClick = {
                 restore = null
-                runTransfer("Cannot restore. Check your connection and choose a complete Sleep diary file.") {
+                runTransfer("Cannot restore. Check your connection and choose a complete sleep log backup.") {
                     val rows = readDiary(requireNotNull(app.contentResolver.openInputStream(uri)))
                     validateSnapshot(app.backupDisplayName(uri), rows)
                     val count = app.store.importNights(rows)

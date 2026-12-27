@@ -109,7 +109,7 @@ internal suspend fun Context.saveSnapshot(tree: Uri) = writes.withLock {
     } catch (_: SecurityException) {
         "Folder access lost. Turn off backups and choose a writable folder again."
     } catch (_: IllegalArgumentException) {
-        "Cannot verify this diary. Check for overlapping nights or an oversized backup. Keep prior copies."
+        "Cannot verify this sleep log. Check for overlapping nights or an oversized backup. Keep prior copies."
     } catch (_: Exception) {
         "Backup unverified. Check provider sign-in, storage and connection, then retry. A partial file may remain."
     }

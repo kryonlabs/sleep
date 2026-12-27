@@ -26,7 +26,7 @@ class DreamTest {
             Assert.assertEquals("Dream", Ringer.ringing.value)
             dismiss(dream)
             ui.waitUntil(10000) { Ringer.ringing.value == null && runBlocking { store.dreams().first().any { it.text == dream } } }
-            ui.onNodeWithText("Diary").performClick()
+            ui.onNodeWithText("Sleep log").performClick()
             ui.onNodeWithContentDescription("Dream diary").performClick()
             ui.waitUntil(10000) { ui.onAllNodesWithText(dream).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("Delete").performClick()

@@ -118,7 +118,7 @@ fun HealthStages(entry: Night) {
         if (confirm) AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Save stages from Health Connect?") },
-            text = { Text("Read sleep stages for this diary entry and store them on this device until removed. Each app has its own chart. New data replaces all saved Health Connect charts for this entry. Nothing is written to Health Connect.") },
+            text = { Text("Read sleep stages for this sleep log entry and store them on this device until removed. Each app has its own chart. New data replaces all saved Health Connect charts for this entry. Nothing is written to Health Connect.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
                 load { request.launch(setOf(permission)) }
