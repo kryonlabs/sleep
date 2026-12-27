@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Halve successive snoozes or cap total snooze time separately for each alarm.
+
 - Pair a barcode and scan it again to practice or dismiss an alarm in portrait or landscape.
 - Verify manual diary exports and correctly check daily backups of nights with private imported health data.
 - Practice the offline Smile challenge or use it to dismiss an alarm with the front camera.

@@ -17,6 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,8 +71,21 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
     Choices("Snooze limit", w.snoozeLimit, listOf(-1,0,1,2,3,5), { when(it) { -1 -> "Unlimited"; 0 -> "Off"; else -> "$it" } }) {
         update(w.copy(snoozeLimit = it))
     }
-    if (w.snoozeLimit != 0) Choices("Snooze length", w.snoozeMinutes, listOf(1,3,5,10,15,20,30), { "$it min" }) {
-        update(w.copy(snoozeMinutes = it))
+    if (w.snoozeLimit != 0) {
+        Choices("Snooze length", w.snoozeMinutes, listOf(1, 3, 5, 10, 15, 20, 30), { "$it min" }) {
+            update(w.copy(snoozeMinutes = it))
+        }
+        if (w.snoozeLimit != 1 && w.snoozeMinutes > 1) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Halve each snooze", Modifier.weight(1f))
+                Switch(w.halveSnooze, { update(w.copy(halveSnooze = it)) },
+                    Modifier.semantics { contentDescription = "Halve each snooze" })
+            }
+            if (w.halveSnooze) Text("After the first snooze, each one is half as long, rounded down to at least one minute.", color = dim)
+        }
+        Choices("Maximum total snooze time", w.snoozeBudgetMinutes, listOf(0, 15, 20, 30, 45, 60),
+            { if (it == 0) "No cap" else "$it min total" }) { update(w.copy(snoozeBudgetMinutes = it)) }
+        if (w.snoozeBudgetMinutes > 0) Text("The last snooze shortens to fit the time left. The limit resets at the next scheduled alarm.", color = dim)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Wake-up challenge", Modifier.weight(1f))
@@ -136,7 +151,7 @@ fun RingControls() {
             .putExtra("sequence", response))
     }
     if (w.canSnooze) {
-        Button({ send(Ringer.SNOOZE) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Snooze ${w.snoozeMinutes} min") }
+        Button({ send(Ringer.SNOOZE) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Snooze ${w.nextSnoozeMinutes} min") }
         Spacer(Modifier.height(12.dp))
     }
     if (w.challenge) {

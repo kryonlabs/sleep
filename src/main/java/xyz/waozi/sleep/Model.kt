@@ -60,13 +60,31 @@ data class Wake(
     @ColumnInfo(defaultValue = "0") val checkMinutes: Int = 0,
     @ColumnInfo(defaultValue = "0") val checkAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val fixedAt: Long = 0,
+    @ColumnInfo(defaultValue = "0") val halveSnooze: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val snoozeBudgetMinutes: Int = 0,
 ) : java.io.Serializable {
     fun afterDismiss(occurrence: Long, stamp: Long): Wake? {
         if (checkMinutes <= 0 || occurrence <= 0 || skipUntil != occurrence || snooze != 0L || checkAt != 0L) return null
         return copy(checkAt = stamp + checkMinutes * 60000L)
     }
 
-    val canSnooze get() = snoozeLimit < 0 || snoozeCount < snoozeLimit
+    // Only scheduled snooze minutes consume the budget, never time spent ringing.
+    val nextSnoozeMinutes: Int get() {
+        if (snoozeLimit >= 0 && snoozeCount >= snoozeLimit) return 0
+        var minutes = snoozeMinutes
+        var count = snoozeCount
+        var remaining = snoozeBudgetMinutes
+        while (halveSnooze && count > 0 && minutes > 1) {
+            if (snoozeBudgetMinutes > 0) remaining -= minutes
+            minutes /= 2
+            count--
+        }
+        if (snoozeBudgetMinutes <= 0) return minutes
+        // Once the interval stops shrinking, each remaining snooze costs the same.
+        return (remaining - count.toLong() * minutes).coerceIn(0L, minutes.toLong()).toInt()
+    }
+
+    val canSnooze get() = nextSnoozeMinutes > 0
 
     val time
         get() = if (fixedAt > 0) clock(fixedAt) else LocalTime.of(minute / 60, minute % 60)
@@ -86,7 +104,7 @@ data class Wake(
 
     fun snoozed(occurrence: Long, stamp: Long): Wake? {
         if (!canSnooze || occurrence != skipUntil || snooze != 0L) return null
-        return copy(enabled = true, snooze = stamp + snoozeMinutes * 60000L, snoozeCount = snoozeCount + 1)
+        return copy(enabled = true, snooze = stamp + nextSnoozeMinutes * 60000L, snoozeCount = snoozeCount + 1)
     }
 
     fun next(after: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
@@ -168,7 +186,7 @@ interface Store {
     @Delete suspend fun remove(alarm: Wake)
 }
 
-@Database(entities = [Night::class, Wake::class, Dream::class], version = 9, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)])
+@Database(entities = [Night::class, Wake::class, Dream::class], version = 10, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)])
 abstract class SleepDb : RoomDatabase() {
     abstract fun store(): Store
 }

@@ -125,6 +125,8 @@ class SleepTest {
         val monday = DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.getDefault())
         ui.onNodeWithContentDescription(monday).performScrollTo().performClick()
         ui.onNodeWithContentDescription("Wake on movement").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Halve each snooze").performScrollTo().performClick()
+        ui.onNodeWithText("15 min total").performScrollTo().performClick()
         ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Morning")
         ui.activityRule.scenario.recreate()
         ui.onNode(hasSetTextAction()).assertTextContains("Morning")
@@ -132,12 +134,34 @@ class SleepTest {
         val store = ui.activity.app.store
         ui.waitUntil(10000) {
             runBlocking {
-                store.alarms().first().any { it.label == "Morning" && it.smart && it.days == 1 }
+                store.alarms().first().any { it.label == "Morning" && it.smart && it.days == 1 && it.halveSnooze && it.snoozeBudgetMinutes == 15 }
             }
         }
         tap("Morning")
         tap("Delete alarm")
         ui.waitUntil(10000) { runBlocking { store.alarms().first().isEmpty() } }
+    }
+
+    @Test fun ringingAlarmHonorsRemainingSnoozeTime() {
+        val ctx = ui.activity
+        val alarm = Wake(4211, 420, snooze = now() + 6000, snoozeCount = 1, label = "Short snooze",
+            halveSnooze = true, snoozeMinutes = 10, snoozeBudgetMinutes = 13, vibrate = false, fadeSeconds = 60)
+        try {
+            runBlocking { ctx.change(alarm) }
+            ui.waitUntil(25000) { Ringer.ringing.value == alarm.label }
+            Assert.assertEquals(3, requireNotNull(Ringer.controls.value).nextSnoozeMinutes)
+            val start = now()
+            ctx.startService(Intent(ctx, Ringer::class.java).setAction(Ringer.SNOOZE))
+            ui.waitUntil(10000) {
+                runBlocking { ctx.app.store.alarm(alarm.id)?.snoozeCount == 2 }
+            }
+            val saved = runBlocking { requireNotNull(ctx.app.store.alarm(alarm.id)) }
+            Assert.assertTrue(saved.snooze in (start + 180000L)..(now() + 180000L))
+            Assert.assertFalse(saved.canSnooze)
+        } finally {
+            ctx.stopService(Intent(ctx, Ringer::class.java))
+            runBlocking { ctx.change(alarm, true) }
+        }
     }
 
     @Test
