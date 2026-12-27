@@ -4,6 +4,7 @@
 
 - Verify manual diary exports and correctly check daily backups of nights with private imported health data.
 - Practice the offline Smile challenge or use it to dismiss an alarm with the front camera.
+- Stop Bluetooth searches when leaving Settings and ignore late results from earlier searches.
 - Check a heart monitor before bed, see its battery level when available and step through every saved reading, even on dense charts.
 - Compare nightly heart rate and RMSSD over 30, 90 or 365 days.
 - Keep diary notes and their save button above the keyboard while editing.

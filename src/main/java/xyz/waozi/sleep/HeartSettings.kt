@@ -62,11 +62,14 @@ fun HeartSettings(tracking: Boolean) {
     var address by remember { mutableStateOf(prefs.getString("address", null)) }
     var name by remember { mutableStateOf(prefs.getString("name", "Heart monitor").orEmpty()) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
-    var scanning by remember { mutableStateOf(false) }
+    // Android may deliver a queued callback after stopScan or after a new search starts.
+    var search by remember { mutableStateOf<Any?>(null) }
+    val scanning = search != null
     var checking by remember { mutableStateOf(false) }
     val owner = remember { Any() }
     LifecycleResumeEffect(owner) {
         onPauseOrDispose {
+            search = null
             Heart.endCheck(owner)
             checking = false
         }
@@ -79,7 +82,7 @@ fun HeartSettings(tracking: Boolean) {
     }
     var message by remember { mutableStateOf<String?>(null) }
     val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == android.app.Activity.RESULT_OK && !tracking) scanning = true
+        if (it.resultCode == android.app.Activity.RESULT_OK && !tracking) search = Any()
         else message = "Bluetooth must be on to find your monitor."
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -87,7 +90,7 @@ fun HeartSettings(tracking: Boolean) {
             message = "Allow Bluetooth discovery in app permissions to find a monitor."
         } else if (!tracking) {
             try {
-                if (adapter?.isEnabled == true) scanning = true
+                if (adapter?.isEnabled == true) search = Any()
                 else enableBluetooth.launch(android.content.Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             } catch (_: SecurityException) {
                 message = "Check Bluetooth permissions in Android settings."
@@ -96,18 +99,24 @@ fun HeartSettings(tracking: Boolean) {
             }
         }
     }
-    LaunchedEffect(scanning, tracking) {
-        if (tracking) scanning = false
-        if (!scanning) return@LaunchedEffect
+    val request = search
+    LaunchedEffect(request, tracking) {
+        if (tracking) {
+            search = null
+            devices.clear()
+            return@LaunchedEffect
+        }
+        if (request == null || request !== search) return@LaunchedEffect
         message = null
         devices.clear()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                if (!scanning) return
+                if (request !== search) return
                 runCatching { devices[result.device.address] = result.scanRecord?.deviceName ?: result.device.name ?: "Heart monitor" }
             }
             override fun onScanFailed(errorCode: Int) {
-                scanning = false
+                if (request !== search) return
+                search = null
                 message = "Bluetooth scan failed. Wait a moment and try again."
             }
         }
@@ -125,11 +134,11 @@ fun HeartSettings(tracking: Boolean) {
             try {
                 scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
                 delay(15000)
-                if (devices.isEmpty()) message = "No monitor found. Wear the sensor and enable heart rate broadcasting."
+                if (request === search && devices.isEmpty()) message = "No monitor found. Wear the sensor and enable heart rate broadcasting."
             } finally { runCatching { scanner.stopScan(callback) } }
         } catch (e: CancellationException) { throw e }
         catch (_: RuntimeException) { message = "Check Bluetooth and app permissions." }
-        finally { scanning = false }
+        finally { if (request === search) search = null }
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,17 +167,17 @@ fun HeartSettings(tracking: Boolean) {
             else {
                 Row {
                     FilledTonalButton({
-                        if (scanning) scanning = false else permissions.launch(heartPermissions)
+                        if (scanning) search = null else permissions.launch(heartPermissions)
                     }) { Text(if (scanning) "Stop search" else "Find monitor") }
                     if (address != null) TextButton({
                         prefs.edit().clear().apply()
-                        enabled = false; address = null; message = null; devices.clear(); scanning = false
+                        enabled = false; address = null; message = null; devices.clear(); search = null
                     }) { Text("Forget") }
                 }
                 devices.toMap().forEach { (id, label) ->
                     ListItem(headlineContent = { Text(label) }, supportingContent = { Text(id.takeLast(5)) },
                         trailingContent = { TextButton({
-                            scanning = false
+                            search = null
                             address = id; name = label; enabled = true; message = null
                             prefs.edit().putString("address", id).putString("name", label).putBoolean("enabled", true).apply()
                             devices.clear()
@@ -282,8 +291,8 @@ internal fun HeartChart(night: Night, data: HeartNight, title: String) {
                 }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     if (points.size > 1) {
-                        TextButton({ selected-- }, enabled = selected > 0) { Text("Earlier") }
-                        TextButton({ selected++ }, enabled = selected < points.lastIndex) { Text("Later") }
+                        TextButton({ if (selected > 0) selected-- }, enabled = selected > 0) { Text("Earlier") }
+                        TextButton({ if (selected in 0 until points.lastIndex) selected++ }, enabled = selected < points.lastIndex) { Text("Later") }
                     }
                     TextButton({ selected = -1 }) { Text("Hide readings") }
                 }
