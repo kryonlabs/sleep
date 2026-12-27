@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.core.edit
+import androidx.health.connect.client.HealthConnectClient
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -172,15 +173,15 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
             "Relax" to Icons.Rounded.Spa,
             "Settings" to Icons.Rounded.Settings,
         )
-    val active = remember(nights) { nights.firstOrNull { it.end == 0L } }
+    val activeNight = remember { derivedStateOf { nights.firstOrNull { it.end == 0L } } }
     val history = remember(nights) { nights.filter { it.end != 0L } }
     val visible = remember(history, query) { if (query.isBlank()) history else history.filter { it.matches(query) } }
-    val stamp = key(page, nights, wakes) { tick(60_000L) }
+    val stamp = tick(60_000L)
     val next = if (page == 0) remember(wakes, stamp) {
         wakes.asSequence().filter { it.enabled }.minByOrNull { it.next(stamp) }
     } else null
-    // Keep the decoded illustration while its lazy item scrolls out of view.
-    val landscape = if (page == 0) androidx.compose.ui.res.painterResource(R.drawable.lakeside) else null
+    val healthStatus = if (page == 2 || page == 4) rememberHealthStatus() else null
+    val healthAvailable = healthStatus == HealthConnectClient.SDK_AVAILABLE
     val scroll = rememberLazyListState()
     LaunchedEffect(incoming) {
         if (incoming != null) {
@@ -257,16 +258,17 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     }
                 }
             when (page) {
-                0 -> {
-                    item {
-                        Sky(active, if (active == null) stamp else tick(), goal, recording, sonarBusy, requireNotNull(landscape)) {
+                // These cards are bounded. Keep permission launchers and charts mounted
+                // across swipes instead of recreating them during a fling.
+                0 -> item("tonight") {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        val active = activeNight.value
+                        Sky(active, stamp, goal, recording, sonarBusy) {
                             val service = Intent(ctx, Tracker::class.java)
                             if (active != null || sonarBusy)
                                 ctx.startForegroundService(service.setAction(Tracker.STOP))
                             else withNotifications { ctx.startForegroundService(service) }
                         }
-                    }
-                    item {
                         CardBox {
                             Row(
                                 Modifier.fillMaxWidth()
@@ -294,47 +296,47 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 Icon(Icons.Rounded.ChevronRight, "Edit next alarm")
                             }
                         }
-                    }
-                    val recent = history.firstOrNull()
-                    if (active == null && recent != null && stamp - recent.end in 0L..21600000L) item {
-                        CardBox {
-                            Text("Morning review", style = MaterialTheme.typography.titleMedium)
-                            Text("${duration(recent.minutes())} recorded · ${clock(recent.start).format(timeFormat)} – ${clock(recent.end).format(timeFormat)}", color = mint)
-                            Review(recent, store)
-                            TextButton({
-                                page = 2
-                                searching = false
-                                query = ""
-                                patterns = false
-                                scroll.requestScrollToItem(if (ringing == null) 4 else 5)
-                            }) { Text("Open sleep log entry") }
-                        }
-                    }
-                    if (active == null) item {
-                        CardBox {
-                            Text("Nap timer", style = MaterialTheme.typography.titleMedium)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                for (minutes in listOf(15, 20, 30, 90)) TextButton({
-                                    if (!ctx.allowed()) exact = true else withNotifications {
-                                        scope.launch {
-                                            val due = now() + minutes * 60000L
-                                            val time = clock(due)
-                                            try {
-                                                ctx.change(Wake(kotlin.random.Random.nextInt(1, Int.MAX_VALUE),
-                                                    time.hour * 60 + time.minute, snooze = due, label = "$minutes min nap"))
-                                                ctx.startForegroundService(Intent(ctx, Tracker::class.java))
-                                            } catch (_: SecurityException) { exact = true }
-                                        }
-                                    }
-                                }) { Text("${minutes}m") }
+                        val recent = history.firstOrNull()
+                        if (active == null && recent != null && stamp - recent.end in 0L..21600000L) {
+                            CardBox {
+                                Text("Morning review", style = MaterialTheme.typography.titleMedium)
+                                Text("${duration(recent.minutes())} recorded · ${clock(recent.start).format(timeFormat)} – ${clock(recent.end).format(timeFormat)}", color = mint)
+                                Review(recent, store)
+                                TextButton({
+                                    page = 2
+                                    searching = false
+                                    query = ""
+                                    patterns = false
+                                    scroll.requestScrollToItem(if (ringing == null) 4 else 5)
+                                }) { Text("Open sleep log entry") }
                             }
-                            Text("Starts tracking and sets a one-time alarm.", color = dim)
                         }
+                        if (active == null) {
+                            CardBox {
+                                Text("Nap timer", style = MaterialTheme.typography.titleMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    for (minutes in listOf(15, 20, 30, 90)) TextButton({
+                                        if (!ctx.allowed()) exact = true else withNotifications {
+                                            scope.launch {
+                                                val due = now() + minutes * 60000L
+                                                val time = clock(due)
+                                                try {
+                                                    ctx.change(Wake(kotlin.random.Random.nextInt(1, Int.MAX_VALUE),
+                                                        time.hour * 60 + time.minute, snooze = due, label = "$minutes min nap"))
+                                                    ctx.startForegroundService(Intent(ctx, Tracker::class.java))
+                                                } catch (_: SecurityException) { exact = true }
+                                            }
+                                        }
+                                    }) { Text("${minutes}m") }
+                                }
+                                Text("Starts tracking and sets a one-time alarm.", color = dim)
+                            }
+                        }
+                        CardBox { AudioMonitoringSettings(active != null || sonarBusy) }
+                        CardBox { SonarSettings(active != null) }
+                        Week(history, goal, stamp)
+                        Goals(history, goal, stamp)
                     }
-                    item { CardBox { AudioMonitoringSettings(active != null || sonarBusy) } }
-                    item { CardBox { SonarSettings(active != null) } }
-                    item { Week(history, goal, stamp) }
-                    item { Goals(history, goal, stamp) }
                 }
                 1 -> {
                     item {
@@ -419,9 +421,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 SettingSection.BEDTIME -> BedtimeOptions(::withNotifications)
                                 SettingSection.FILES -> DiaryFiles(history)
                                 SettingSection.BACKUPS -> CloudBackupSettings()
-                                SettingSection.HEALTH -> HealthSettings()
+                                SettingSection.HEALTH -> HealthSettings(healthStatus)
                                 SettingSection.AUTO -> AutoSleepSettings()
-                                SettingSection.HEART -> HeartSettings(active != null || sonarBusy)
+                                SettingSection.HEART -> HeartSettings(activeNight.value != null || sonarBusy)
                                 SettingSection.HUE -> HueSettings()
                                 SettingSection.EVENTS -> AutomationSettings()
                             }
@@ -434,7 +436,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             label = { Text("Notes, tags or YYYY-MM-DD") }, singleLine = true)
                     }
                     if (searching) item { Text("${visible.size} matching entries", color = mint) }
-                    item { SleepTrends(visible, stamp, goal) }
+                    item { SleepTrends(visible, maxOf(stamp, remember(visible) { now() }), goal) }
                     if (!searching && history.isNotEmpty()) {
                         item {
                             TextButton({ patterns = !patterns }, Modifier.fillMaxWidth()) {
@@ -452,7 +454,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                         item {
                             EmptyPanel(Icons.Rounded.NightsStay, "Your sleep log", "Track a night or log sleep manually to see your history here.")
                         }
-                    items(visible, key = { it.start }, contentType = { "night" }) { entry -> DiaryEntry(entry, store) { editingNight = entry.start } }
+                    items(visible, key = { it.start }, contentType = { "night" }) { entry -> DiaryEntry(entry, store, healthAvailable) { editingNight = entry.start } }
                 }
             }
         }
@@ -538,13 +540,14 @@ internal fun CardBox(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Sky(active: Night?, stamp: Long, goal: Int, recording: Boolean, sonarBusy: Boolean, landscape: androidx.compose.ui.graphics.painter.Painter, click: () -> Unit) {
+private fun Sky(active: Night?, minute: Long, goal: Int, recording: Boolean, sonarBusy: Boolean, click: () -> Unit) {
+    val stamp = if (active == null) minute else tick()
     Box(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(30.dp))
             .background(Brush.verticalGradient(listOf(Color(0xff292954), Color(0xff494983))))
     ) {
-        Image(landscape, null, Modifier.matchParentSize(),
+        Image(androidx.compose.ui.res.painterResource(R.drawable.lakeside), null, Modifier.matchParentSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterEnd)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x22050c23),
             .57f to Color.Transparent, .82f to Color(0xab070e23), 1f to Color(0xff070e23))))
@@ -632,7 +635,7 @@ private fun Week(history: List<Night>, goal: Int, stamp: Long) {
 }
 
 @Composable
-private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
+private fun DiaryEntry(entry: Night, store: Store, healthAvailable: Boolean, edit: () -> Unit) {
     val context = LocalContext.current
     var note by rememberSaveable(entry.start) { mutableStateOf(entry.note) }
     var deleting by remember { mutableStateOf(false) }
@@ -655,18 +658,22 @@ private fun DiaryEntry(entry: Night, store: Store, edit: () -> Unit) {
             IconButton({ deleting = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete night") }
         }
         NightDetails(entry)
-        HealthStages(entry)
+        HealthStages(entry, healthAvailable)
         HeartGraph(entry)
         if (entry.importedHeart.isNotEmpty()) {
-            val heart = remember(entry.importedHeart, entry.start, entry.end) {
-                heartNight(entry.importedHeart.lineSequence(), entry.end - entry.start)
+            key(entry.importedHeart, entry.start, entry.end) {
+                val heart by produceState<HeartNight?>(null) {
+                    value = withContext(Dispatchers.Default) {
+                        heartNight(entry.importedHeart.lineSequence(), entry.end - entry.start)
+                    }
+                }
+                heart?.let { HeartChart(entry, it, "Sleep as Android heart rate") }
             }
-            HeartChart(entry, heart, "Sleep as Android heart rate")
             TextButton({ context.app.scope.launch { store.clearImportedHeart(entry.start, entry.end) } }) {
                 Text("Remove imported heart rate")
             }
         }
-        HealthHeart(entry)
+        if (healthAvailable) HealthHeart(entry)
         Review(entry, store)
         NightAudio(entry)
         OutlinedTextField(

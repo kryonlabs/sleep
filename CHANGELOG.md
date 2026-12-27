@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Find nights in Sleep log and open backup or import details only when needed.
-- Reduce repeated clock, artwork and history work while scrolling.
+- Keep tracking controls current and reduce repeated clock, chart and Health Connect work while scrolling.
 
 - Halve successive snoozes or cap total snooze time per alarm. Alarm options wrap on narrow screens.
 

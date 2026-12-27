@@ -44,7 +44,7 @@ private suspend fun readStages(client: HealthConnectClient, entry: Night): Map<S
 }
 
 @Composable
-fun HealthStages(entry: Night) {
+fun HealthStages(entry: Night, healthAvailable: Boolean = rememberHealthStatus() == HealthConnectClient.SDK_AVAILABLE) {
     if (entry.end <= entry.start) return
     key(entry.stageKey) {
         val context = LocalContext.current
@@ -109,7 +109,7 @@ fun HealthStages(entry: Night) {
                 message = ""
             }) { Text("Remove saved stages") }
         }
-        if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) {
+        if (healthAvailable) {
             TextButton(enabled = !busy, onClick = { confirm = true }) {
                 Text(if (charts.isEmpty()) "Get sleep stages" else "Refresh sleep stages")
             }

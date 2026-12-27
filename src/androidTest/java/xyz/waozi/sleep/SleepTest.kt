@@ -19,7 +19,15 @@ class SleepTest {
 
     private fun tap(text: String) {
         val match = hasText(text, substring = true)
-        ui.waitUntil(15000) { ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            ui.waitUntil(15000) { ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: ComposeTimeoutException) {
+            val active = runBlocking { ui.activity.app.store.active() != null }
+            val controls = listOf("Start sleep", "Finish sleep", "Reconnect").filter { label ->
+                ui.onAllNodes(hasText(label, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            throw AssertionError("Missing $text. Active night=$active, tracking=${Tracker.running.value}, controls=$controls", e)
+        }
         ui.onNode(match).performScrollTo().performClick()
     }
 

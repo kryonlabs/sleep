@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
@@ -62,9 +63,25 @@ private suspend fun readHeart(client: HealthConnectClient, night: Night): Map<St
 }
 
 @Composable
+internal fun rememberHealthStatus(): Int? {
+    val context = LocalContext.current
+    var status by remember(context) { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(context) {
+        val check = scope.launch {
+            status = withContext(Dispatchers.IO) {
+                HealthConnectClient.getSdkStatus(context)
+            }
+        }
+        onPauseOrDispose { check.cancel() }
+    }
+    return status
+}
+
+@Composable
 internal fun HealthHeart(night: Night) {
     val context = LocalContext.current
-    if (night.end <= night.start || HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) return
+    if (night.end <= night.start) return
     key(night.start, night.end) {
         val scope = rememberCoroutineScope()
         val permission = HealthPermission.getReadPermission(HeartRateRecord::class)

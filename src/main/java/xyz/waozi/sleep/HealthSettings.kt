@@ -41,7 +41,7 @@ class HealthPrivacyActivity : ComponentActivity() {
 }
 
 @Composable
-fun HealthSettings() {
+fun HealthSettings(status: Int?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
@@ -78,7 +78,8 @@ fun HealthSettings() {
     }
     CardBox {
         Text("Health Connect", style = MaterialTheme.typography.titleLarge)
-        when (HealthConnectClient.getSdkStatus(context)) {
+        when (status) {
+            null -> Unit
             HealthConnectClient.SDK_AVAILABLE -> {
                 Text(disclosure)
                 Text("For wearable data, first let your companion app save sleep sessions to Health Connect.", color = dim)
