@@ -12,9 +12,11 @@ class AppearanceTest {
 
     @Test fun backupDetailsAreOptionalAndImportersRemainReachable() {
         ui.onNodeWithText("Settings").performClick()
-        ui.onAllNodes(hasSetTextAction())[0].performTextInput("diary restore")
+        ui.onAllNodes(hasSetTextAction())[0].performTextInput("Sleep log backups")
         ui.onNodeWithText("Sleep log backup").assertExists()
-        ui.onNodeWithText("Restore").assertExists()
+        ui.onNodeWithText("Restore").assertHasClickAction()
+        ui.onNodeWithText("Export").assertHasClickAction()
+        ui.onNodeWithText("Backups exclude dreams", substring = true).assertDoesNotExist()
         ui.onNodeWithText("Plees Tracker · CSV").assertDoesNotExist()
         ui.onNodeWithText("Import from another app").performScrollTo().performClick()
         ui.onNodeWithText("Sleep as Android · CSV or ZIP").assertHasClickAction()

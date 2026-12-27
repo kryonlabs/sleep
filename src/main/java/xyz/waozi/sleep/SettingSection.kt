@@ -3,7 +3,7 @@ package xyz.waozi.sleep
 internal enum class SettingSection(val group: String, private val keywords: String) {
     GOAL("Sleep schedule", "sleep duration goal notification settings"),
     BEDTIME("Sleep schedule", "bedtime reminder time"),
-    FILES("Sleep log", "diary import export plees tracker sleep as android csv zip restore file backup"),
+    FILES("Sleep log", "diary import export plees tracker sleep as android csv zip restore file backups"),
     BACKUPS("Sleep log", "daily diary backups cloud snapshot folder restore"),
     HEALTH("Health & tracking", "health connect read write stages sync"),
     AUTO("Health & tracking", "automatic sleep detection google play activity recognition"),

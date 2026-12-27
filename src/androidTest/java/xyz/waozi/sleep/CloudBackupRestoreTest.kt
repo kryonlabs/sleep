@@ -13,6 +13,38 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CloudBackupRestoreTest {
+    @Test fun restoreValidatesRenamedExportsAndLegacySnapshotsBeforeImport() {
+        val rows = listOf(Night(100, 200), Night(300, 400))
+        val output = ByteArrayOutputStream()
+        writeDiary(output, rows)
+        val lines = output.toString("UTF-8").trimEnd().lines()
+        val renamed = "renamed.sleep"
+        assertEquals(rows, readSleepBackup(renamed, output.toByteArray().inputStream()))
+        for (line in lines.drop(1)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                readSleepBackup(renamed, "Sleep diary 1\n$line\n".byteInputStream())
+            }
+        }
+        val oldRow = org.json.JSONObject(lines[1]).apply { remove("entries") }
+        val legacy = "Sleep diary 1\n$oldRow\n"
+        for (count in listOf(0, -1, 1, 2.5, "2")) {
+            val altered = org.json.JSONObject(lines[2]).put("entries", count)
+            assertThrows(IllegalArgumentException::class.java) {
+                readSleepBackup(renamed, "Sleep diary 1\n${lines[1]}\n$altered\n".byteInputStream())
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            readSleepBackup(renamed, "$legacy${lines[2]}\n".byteInputStream())
+        }
+        assertEquals(rows.take(1), readSleepBackup(renamed, legacy.byteInputStream()))
+        assertThrows(IllegalArgumentException::class.java) {
+            readSleepBackup(snapshotName(1, 2), legacy.byteInputStream())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            readSleepBackup(renamed, "Sleep diary 1\n".byteInputStream())
+        }
+    }
+
     @Test fun verifyExportIgnoresOnlyPrivateHealthFieldsAndActiveNights() {
         val night = Night(100, 200, "AZ", "Rain 🌧", 4, "#travel", true,
             importedStages = "100,150,4", importedHeart = "10,75")

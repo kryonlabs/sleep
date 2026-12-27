@@ -44,7 +44,7 @@ internal fun DreamDiary(store: Store, close: () -> Unit) {
     }
     AlertDialog(onDismissRequest = close, title = { Text("Dream diary") }, text = {
         Column {
-            Text("Dreams stay on this phone and are excluded from diary backups.", color = dim)
+            Text("Sleep log backups don’t include dreams.", color = dim)
             OutlinedTextField(query, { query = it }, label = { Text("Search dreams") }, singleLine = true)
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 items(dreams.filter { it.text.contains(query.trim(), ignoreCase = true) }, key = { it.stamp }) { dream ->

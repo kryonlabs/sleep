@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Find nights in Sleep log and open backup or import details only when needed.
+- Find nights in Sleep log, expand backup details on demand and catch incomplete exports before restoring.
 - Keep tracking controls current and reduce repeated clock, chart and Health Connect work while scrolling.
 
 - Halve successive snoozes or cap total snooze time per alarm. Alarm options wrap on narrow screens.

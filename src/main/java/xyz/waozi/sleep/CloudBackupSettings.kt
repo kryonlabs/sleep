@@ -63,7 +63,7 @@ fun CloudBackupSettings() {
     val pick = rememberLauncherForActivityResult(PickSnapshot()) { restore = it }
     CardBox {
         Text("Daily backups", style = MaterialTheme.typography.titleMedium)
-        Text("Choose a private folder. Cloud folders may sync unencrypted files.", color = dim)
+        Text("Use a private folder. Cloud sync may share unencrypted files.", color = dim)
         var details by rememberSaveable { mutableStateOf(false) }
         TextButton({ details = !details }) { Text(if (details) "Hide schedule details" else "How daily backups work") }
         if (details) Text("Sleep saves a copy now and about once a day. Android may delay it. Turning backups off releases folder access and keeps existing files.", color = dim)
@@ -73,7 +73,7 @@ fun CloudBackupSettings() {
                 try { choose.launch(null) } catch (_: android.content.ActivityNotFoundException) {
                     message = "Enable Android’s document picker to select a folder."
                 }
-            }) { Text("Choose folder and enable backups") }
+            }) { Text("Choose folder to start") }
         } else {
             Text("Daily · ${prefs.getString("label", "")} · ${folder.authority}")
             result?.let { Text(it) }
@@ -96,12 +96,11 @@ fun CloudBackupSettings() {
     }
     restore?.let { uri ->
         AlertDialog(onDismissRequest = { restore = null }, title = { Text("Restore selected backup?") },
-            text = { Text("Add missing nights to this sleep log. Existing and overlapping entries are kept unchanged. This does not enable backups.") },
+            text = { Text("Only missing nights will be added. Your entries and backup settings stay unchanged.") },
             confirmButton = { TextButton(onClick = {
                 restore = null
                 runTransfer("Cannot restore. Check your connection and choose a complete sleep log backup.") {
-                    val rows = readDiary(requireNotNull(app.contentResolver.openInputStream(uri)))
-                    validateSnapshot(app.backupDisplayName(uri), rows)
+                    val rows = app.readSleepBackup(uri)
                     val count = app.store.importNights(rows)
                     "Restored $count nights · ${rows.size - count} overlaps skipped"
                 }

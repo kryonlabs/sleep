@@ -7,7 +7,10 @@ class SettingSectionTest {
     @Test fun searchAcrossHeadingsAndKeywords() {
         assertTrue(SettingSection.entries.all { it.matches("  ") })
         assertEquals(listOf(SettingSection.HUE), SettingSection.entries.filter { it.matches("light HUE") })
-        assertEquals(setOf(SettingSection.FILES, SettingSection.BACKUPS), SettingSection.entries.filter { it.matches("diary restore") }.toSet())
+        for (query in listOf("diary restore", "Sleep log backup", "sleep log backups")) {
+            assertEquals(query, setOf(SettingSection.FILES, SettingSection.BACKUPS),
+                SettingSection.entries.filter { it.matches(query) }.toSet())
+        }
         assertFalse(SettingSection.AUTO.matches("automatic lights"))
     }
     @Test fun mixesAreDistinctAndAudible() {
