@@ -2,7 +2,6 @@ package xyz.waozi.sleep
 
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
 import kotlin.math.log10
@@ -35,17 +34,7 @@ internal class NoiseLog(private val dir: File, private val threshold: Int) : Aut
 
     init {
         check(dir.mkdirs() || dir.isDirectory)
-        // A newline commits a peak. Never join an interrupted write to the next minute.
-        val levels = dir.resolve("levels")
-        if (levels.exists()) RandomAccessFile(levels, "rw").use { file ->
-            var end = file.length()
-            while (end > 0) {
-                file.seek(end - 1)
-                if (file.read() == '\n'.code) break
-                end--
-            }
-            if (end < file.length()) file.setLength(end)
-        }
+        dir.resolve("levels").discardPartialRow()
     }
 
     fun add(at: Long, samples: ShortArray) {

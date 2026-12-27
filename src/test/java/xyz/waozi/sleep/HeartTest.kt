@@ -151,6 +151,34 @@ class HeartTest {
             "23200,66,resume", "23400,61,start,1,992"), rows)
     }
 
+    @Test fun interruptedHeartRowsCannotSwallowTheNextReading() {
+        val file = java.io.File.createTempFile("heart", ".csv")
+        try {
+            val plain = HeartMeasurement(70, emptyList())
+            for (tail in listOf("", "700,", "700,6", "700,65,rr,2,980,")) {
+                file.writeText("0,61\n$tail")
+                assertTrue(HeartStream().record(1000, plain, file))
+                assertEquals(listOf("0,61", "1000,70,resume"), file.readLines())
+                assertTrue(file.useLines { heartNight(it, 1000) }.startsSegment(1))
+            }
+            file.writeText("0,6")
+            val stream = HeartStream()
+            assertTrue(stream.record(1000, plain, file))
+            val rr = HeartMeasurement(64, listOf(940))
+            assertThrows(java.io.IOException::class.java) {
+                stream.record(2000, rr) {
+                    file.appendText(it.take(8))
+                    throw java.io.IOException()
+                }
+            }
+            assertTrue(stream.record(2000, rr, file))
+            assertTrue(stream.record(3000, rr, file))
+            assertEquals(listOf("1000,70", "2000,64,start,1,940", "3000,64,rr,1,940"), file.readLines())
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun failedWriteKeepsThePreviousTimestampAndBreaksContinuity() {
         val stream = HeartStream()
         val reading = HeartMeasurement(70, listOf(900))

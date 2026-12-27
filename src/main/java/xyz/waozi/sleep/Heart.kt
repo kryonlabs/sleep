@@ -162,13 +162,21 @@ internal class HeartStream {
         gap = true
     }
 
-    fun record(elapsed: Long, reading: HeartMeasurement, append: (String) -> Unit): Boolean {
+    fun record(elapsed: Long, reading: HeartMeasurement, file: File): Boolean {
+        val resumed = restart && file.discardPartialRow()
+        return record(elapsed, reading, resumed) { row ->
+            file.parentFile?.mkdirs()
+            file.appendText("$row\n")
+        }
+    }
+
+    fun record(elapsed: Long, reading: HeartMeasurement, resumed: Boolean = false, append: (String) -> Unit): Boolean {
         if (elapsed <= last) { gap = true; return false }
         if (reading.rr.isEmpty()) {
             gap = true
             if (!restart && elapsed - last < 10000) return false
         }
-        val row = reading.row(elapsed, gap, restart && last >= 0)
+        val row = reading.row(elapsed, gap, restart && (last >= 0 || resumed))
         interrupt()
         append(row)
         last = elapsed
@@ -342,10 +350,7 @@ internal object Heart {
             }
             val start = active ?: return@current
             try {
-                val saved = stream.record(now() - start, reading) { row ->
-                    directory(context).mkdirs()
-                    file(context, start).appendText("$row\n")
-                }
+                val saved = stream.record(now() - start, reading, file(context, start))
                 if (saved) status.value = MonitorStatus("$bpm bpm · recording", android.os.SystemClock.elapsedRealtime())
             } catch (_: java.io.IOException) { report("Couldn’t save readings. Check available storage.") }
         }

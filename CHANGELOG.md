@@ -17,7 +17,7 @@
 - Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
 - Select the nearest heart rate reading on the slider and view Health Connect heart rate and sleep stages separately for each source app.
 - Browse by category and practice all 21 wake-up challenges in the alarm editor, including Typed math and Emoji memory.
-- Keep the next sound level intact when monitoring resumes after an interrupted write.
+- Keep the next heart rate and sound readings intact after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
 - Record overnight heart rate from a Bluetooth LE monitor and review the graph and nightly RMSSD from compatible sensors in Diary.
 - Import Plees Tracker CSV backups with comments, ratings and wake counts.
