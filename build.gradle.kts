@@ -35,6 +35,11 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("com.google.android.gms:play-services-location:19.0.0")
     implementation("com.google.zxing:core:3.5.4")
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.guava:guava:31.1-android")
+    for (module in listOf("camera-camera2", "camera-lifecycle", "camera-view", "camera-mlkit-vision")) {
+        implementation("androidx.camera:$module:1.4.2")
+    }
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")

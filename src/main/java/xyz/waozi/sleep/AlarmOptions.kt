@@ -102,6 +102,7 @@ fun AlarmOptions(w: Wake, update: (Wake) -> Unit) {
         if (kind !in listOf("QR", "NFC") || w.puzzle.substringAfter(':', "").isNotEmpty()) {
             ChallengePractice(w.puzzle)
         }
+        if (kind == "Smile") Text("Smile at the front camera to dismiss. Detection works offline. No photos are saved. Try it before setting the alarm.", color = dim)
         if (kind == "Typed math") Text("Solve both operations and type the final result.", color = dim)
         if (kind == "Emoji memory") Text("Study the grid, hide the emoji, then find three by position. A mistake restarts the round.", color = dim)
         if (kind == "Numbers") Text("Tap 1 through 9 in order on a shuffled grid. A wrong tap restarts the count.", color = dim)
@@ -122,20 +123,24 @@ fun RingControls() {
     val problem by Ringer.problem.collectAsStateWithLifecycle()
     val sequence by Ringer.sequence.collectAsStateWithLifecycle()
     var answer by rememberSaveable(problem, sequence) { mutableStateOf("") }
+    val smile by Ringer.smile.collectAsStateWithLifecycle()
+    val response = if (w.puzzle == "Smile") smile else answer
     fun send(action: String) {
-        ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", answer.toIntOrNull() ?: -1)
-            .putExtra("sequence", answer))
+        ctx.startService(Intent(ctx, Ringer::class.java).setAction(action).putExtra("answer", response.toIntOrNull() ?: -1)
+            .putExtra("sequence", response))
     }
     if (w.canSnooze) {
         Button({ send(Ringer.SNOOZE) }, Modifier.fillMaxWidth().height(56.dp)) { Text("Snooze ${w.snoozeMinutes} min") }
         Spacer(Modifier.height(12.dp))
     }
     if (w.challenge) {
-        ChallengeContent(w.puzzle, problem, sequence, answer) { answer = it }
+        ChallengeContent(w.puzzle, problem, sequence, response) {
+            if (w.puzzle == "Smile") Ringer.confirmSmile(it) else answer = it
+        }
         Spacer(Modifier.height(12.dp))
     }
     Button({ send(Ringer.DISMISS) }, Modifier.fillMaxWidth().height(56.dp),
-        enabled = !w.challenge || challengeSolved(w.puzzle, problem, sequence, answer)) { Text("Dismiss") }
+        enabled = !w.challenge || challengeSolved(w.puzzle, problem, sequence, response)) { Text("Dismiss") }
 }
 
 @Composable
@@ -178,6 +183,11 @@ private fun ChallengeContent(
         "Emoji memory" -> sequence.toIntOrNull()?.let { EmojiMemoryChallenge(it, answer, change) }
         "Odd one out" -> OddChallenge(sequence, answer, change)
         "Numbers" -> NumberChallenge(sequence, answer) { change(it) }
+        "Smile" -> if (sequence.isNotEmpty() && answer == sequence) Text("Smile detected", color = mint)
+            else key(sequence) {
+                Text("Smile at the front camera. Detection stays on this device. No photos are saved.")
+                SmileChallenge { change(sequence) }
+            }
         "Tiles" -> TileChallenge(sequence) { change(sequence) }
         "Walk", "Light", "Shake" -> if (answer.isEmpty()) SensorChallenge(kind, sequence) { change(it) }
             else Text("Completed", color = mint)

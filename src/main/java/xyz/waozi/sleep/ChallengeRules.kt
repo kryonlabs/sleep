@@ -3,7 +3,7 @@ package xyz.waozi.sleep
 internal val challengeGroups = linkedMapOf(
     "Focus" to listOf("Math", "Typed math", "Memory", "Emoji memory", "Numbers", "Odd one out", "Typing"),
     "Games" to listOf("Sheep", "Maze", "Piano", "Flags", "Pairs", "Tiles"),
-    "Get moving" to listOf("Walk", "Shake", "Light", "QR", "NFC"),
+    "Get moving" to listOf("Walk", "Shake", "Light", "Smile", "QR", "NFC"),
     "Reflection" to listOf("Dream diary")
 )
 
@@ -11,6 +11,7 @@ internal fun challengeSum() = (12..69).random() to (11..29).random()
 
 internal fun challengeSequence(puzzle: String) = when (puzzle.substringBefore(':')) {
     "Typed math", "Emoji memory", "Shake", "Light", "Maze", "Flags", "Pairs", "Walk", "Tiles" -> kotlin.random.Random.nextInt().toString()
+    "Smile" -> java.util.UUID.randomUUID().toString()
     "Odd one out" -> oddGrid()
     "Numbers" -> newNumberGrid()
     "Piano" -> List(5) { (0..6).random() }.joinToString("")

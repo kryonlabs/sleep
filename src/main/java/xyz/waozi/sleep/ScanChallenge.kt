@@ -43,6 +43,7 @@ internal fun readQr(frame: ByteArray, width: Int, height: Int): String? {
 }
 
 internal fun Context.canScan(mode: String) = when (mode) {
+    "Smile" -> packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
     "QR" -> packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
     "NFC" -> NfcAdapter.getDefaultAdapter(this) != null
     else -> true

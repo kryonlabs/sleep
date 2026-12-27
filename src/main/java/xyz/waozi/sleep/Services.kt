@@ -145,6 +145,11 @@ class Ringer : Service() {
         val controls = MutableStateFlow<Wake?>(null)
         val problem = MutableStateFlow(0 to 0)
         val sequence = MutableStateFlow("")
+        private val detectedSmile = MutableStateFlow("")
+        internal val smile: kotlinx.coroutines.flow.StateFlow<String> = detectedSmile
+        internal fun confirmSmile(round: String) {
+            if (controls.value?.puzzle == "Smile" && sequence.value == round) detectedSmile.value = round
+        }
         const val DISMISS = "Dismiss"
     }
 
@@ -164,7 +169,7 @@ class Ringer : Service() {
                 val response = intent.getStringExtra("sequence").orEmpty()
                 val correct = challengeSolved(wake.puzzle, a to b, sequence.value, response,
                     intent.getIntExtra("answer", -1))
-                if (!correct) return START_NOT_STICKY
+                if (!correct || (wake.puzzle == "Smile" && response != detectedSmile.value)) return START_NOT_STICKY
                 if (wake.puzzle == "Dream diary") {
                     val dream = Dream(now(), response.trim())
                     app.scope.launch { app.store.save(dream) }
@@ -219,6 +224,7 @@ class Ringer : Service() {
         @Suppress("DEPRECATION")
         val wake = intent.getSerializableExtra("wake") as Wake
         stopService(Intent(this, WindDownService::class.java))
+        detectedSmile.value = ""
         controls.value = wake
         problem.value = challengeSum()
         sequence.value = challengeSequence(wake.puzzle)
@@ -287,6 +293,7 @@ class Ringer : Service() {
 
     override fun onDestroy() {
         fade?.cancel()
+        detectedSmile.value = ""
         controls.value = null
         player?.release()
         vibrator.cancel()

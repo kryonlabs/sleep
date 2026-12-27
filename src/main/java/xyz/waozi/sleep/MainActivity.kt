@@ -801,20 +801,22 @@ private fun AlarmEditor(
             }
         },
         confirmButton = {
-            Button({
-                save(
-                    w.copy(
-                        id =
-                            if (w.id == 0) kotlin.random.Random.nextInt(1, Int.MAX_VALUE) else w.id,
-                        enabled = true,
-                        snooze = 0,
-                        skipUntil = 0,
-                        snoozeCount = 0,
-                        label = w.label.trim().ifBlank { "Wake up" },
+            SmileCameraPermission(required = w.challenge && w.puzzle == "Smile") {
+                Button({
+                    save(
+                        w.copy(
+                            id =
+                                if (w.id == 0) kotlin.random.Random.nextInt(1, Int.MAX_VALUE) else w.id,
+                            enabled = true,
+                            snooze = 0,
+                            skipUntil = 0,
+                            snoozeCount = 0,
+                            label = w.label.trim().ifBlank { "Wake up" },
+                        )
                     )
-                )
-            }, enabled = (w.fixedAt == 0L || w.fixedAt > now()) && (!w.challenge || w.puzzle !in listOf("QR", "NFC"))) {
-                Text("Save alarm")
+                }, enabled = (w.fixedAt == 0L || w.fixedAt > now()) && (!w.challenge || w.puzzle !in listOf("QR", "NFC"))) {
+                    Text("Save alarm")
+                }
             }
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },
