@@ -182,7 +182,12 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
     } else null
     val healthStatus = if (page == 2 || page == 4) rememberHealthStatus() else null
     val healthAvailable = healthStatus == HealthConnectClient.SDK_AVAILABLE
-    val scroll = rememberLazyListState()
+    // Keep each tab's list position across navigation and activity recreation.
+    val scrolls = tabs.map { rememberLazyListState() }
+    // A previous lazy layout may still measure after a tap. Its content must
+    // keep the same tab as its state or a shorter list clamps the saved index.
+    val displayedPage = page
+    val scroll = scrolls[displayedPage]
     LaunchedEffect(incoming) {
         if (incoming != null) {
             if (editingId == null && !addingNight && editingNight == null) {
@@ -197,15 +202,18 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                     }
                     Intent.ACTION_MAIN -> page = 0
                 }
-                scroll.scrollToItem(0)
+                scrolls[page].requestScrollToItem(0)
             }
             handled()
         }
     }
     LaunchedEffect(nights, wakes) { ctx.refreshWidget() }
-    BackHandler(page != 0 || searching) {
-        if (searching) { searching = false; query = "" } else page = 0
-        scope.launch { scroll.scrollToItem(0) }
+    BackHandler(page != 0) {
+        if (page == 2 && searching) {
+            searching = false
+            query = ""
+            scroll.requestScrollToItem(0)
+        } else page = 0
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -214,7 +222,9 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                 tabs.forEachIndexed { index, pair ->
                     NavigationBarItem(
                         selected = page == index,
-                        onClick = { page = index; scope.launch { scroll.scrollToItem(0) } },
+                        onClick = {
+                            if (page == index) scroll.requestScrollToItem(0) else page = index
+                        },
                         icon = { Icon(pair.second, null) },
                         label = { Text(pair.first, maxLines = 1, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = night, indicatorColor = lilac,
@@ -238,12 +248,12 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                             day(stamp).format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),
                             color = dim,
                         )
-                        Text(tabs[page].first, fontSize = 35.sp, lineHeight = 42.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
+                        Text(tabs[displayedPage].first, fontSize = 35.sp, lineHeight = 42.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
                     }
-                    if (page == 2) IconButton({ dreams = true }) {
+                    if (displayedPage == 2) IconButton({ dreams = true }) {
                         Icon(Icons.Rounded.AutoAwesome, "Dream diary", tint = dawn)
                     }
-                    if (page == 2) IconButton({ searching = !searching; query = "" }) {
+                    if (displayedPage == 2) IconButton({ searching = !searching; query = "" }) {
                         Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search sleep log")
                     }
                     IconButton(onClick = { target = true }) {
@@ -257,7 +267,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                         Text("Open ringing alarm")
                     }
                 }
-            when (page) {
+            when (displayedPage) {
                 // These cards are bounded. Keep permission launchers and charts mounted
                 // across swipes instead of recreating them during a fling.
                 0 -> item("tonight") {
@@ -307,7 +317,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                     searching = false
                                     query = ""
                                     patterns = false
-                                    scroll.requestScrollToItem(if (ringing == null) 4 else 5)
+                                    scrolls[2].requestScrollToItem(if (ringing == null) 4 else 5)
                                 }) { Text("Open sleep log entry") }
                             }
                         }

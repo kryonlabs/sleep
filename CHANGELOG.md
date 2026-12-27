@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep your place on each tab, tap the current tab to return to the top and close Sleep log search with Back only while viewing it.
+
 - Find nights in Sleep log, expand backup details on demand and catch incomplete exports before restoring.
 - Keep tracking controls current and reduce repeated clock, chart and Health Connect work while scrolling.
 
