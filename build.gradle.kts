@@ -17,6 +17,18 @@ android {
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        // Non-debuggable development builds update the same installation and retain its data.
+        create("smooth") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+        create("motoSmooth") {
+            initWith(getByName("smooth"))
+            applicationIdSuffix = ".moto.debug"
+        }
         create("moto") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".moto.debug"
