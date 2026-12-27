@@ -9,6 +9,31 @@ class StageTimelineTest {
     private val rem = Session.STAGE_TYPE_REM
     private val night = Night(100, 200)
 
+    @Test fun overlappingAppsKeepIndependentChartsAndOnlyLocalConflictsBecomeGaps() {
+        val sources = StageSources(night)
+        sources.add("watch.b", StageSpan(90, 220, rem))
+        sources.add("watch.a", StageSpan(100, 200, deep))
+        sources.add("watch.a", StageSpan(120, 140, rem))
+        sources.add("watch.b", StageSpan(110, 170, rem))
+        sources.add("watch.c", StageSpan(100, 200, deep))
+        sources.add("watch.c", StageSpan(100, 200, rem))
+
+        val charts = sources.charts()
+        assertEquals(listOf("watch.a", "watch.b"), charts.keys.toList())
+        assertEquals(listOf(StageSpan(100, 120, deep), StageSpan(140, 200, deep)), charts["watch.a"])
+        assertEquals(listOf(StageSpan(100, 200, rem)), charts["watch.b"])
+        assertEquals(charts, decodeHealthStages(encodeHealthStages(charts)))
+    }
+
+    @Test fun oldHealthSavesHaveNoOriginAndImportedStagesKeepTheirOwnFormat() {
+        val old = "100,140,$deep;150,200,$rem"
+        val spans = listOf(StageSpan(100, 140, deep), StageSpan(150, 200, rem))
+        assertEquals(mapOf("" to spans), decodeHealthStages(old))
+        assertEquals(old, encodeStages(spans))
+        assertEquals(spans, decodeStages(old))
+        assertTrue(decodeHealthStages("").isEmpty())
+    }
+
     @Test fun clipsAndMergesAgreeingReportsWithoutFillingGaps() {
         val span = StageSpan(90, 120, deep)
         val result = stageTimeline(night, listOf(StageSpan(170, 230, rem), span, span,

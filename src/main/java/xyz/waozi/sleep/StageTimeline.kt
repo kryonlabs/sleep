@@ -18,6 +18,30 @@ internal val stageLabels = linkedMapOf(
 
 internal data class StageSpan(val start: Long, val end: Long, val type: Int)
 
+internal class StageSources(private val night: Night) {
+    private val reports = sortedMapOf<String, MutableList<StageSpan>>()
+
+    fun add(source: String, span: StageSpan) {
+        reports.getOrPut(source) { mutableListOf() }.add(span)
+    }
+
+    fun charts() = reports.mapValues { (_, spans) -> stageTimeline(night, spans) }
+        .filterValues { it.isNotEmpty() }
+}
+
+// One preference per night. Android package names cannot contain tabs or newlines.
+internal fun encodeHealthStages(charts: Map<String, List<StageSpan>>) =
+    charts.entries.joinToString("\n") { (source, spans) -> "$source\t${encodeStages(spans)}" }
+
+internal fun decodeHealthStages(text: String): Map<String, List<StageSpan>> {
+    if (text.isEmpty()) return emptyMap()
+    // Older saves contain only spans. Their origin cannot be recovered.
+    if ('\t' !in text) return mapOf("" to decodeStages(text))
+    return text.lineSequence().associate { line ->
+        line.substringBefore('\t') to decodeStages(line.substringAfter('\t'))
+    }
+}
+
 // Count agreeing observations once. Leave gaps and contradictory observations unclassified.
 internal fun stageTimeline(night: Night, observations: List<StageSpan>): List<StageSpan> {
     val changes = sortedMapOf<Long, MutableList<Pair<Int, Int>>>()

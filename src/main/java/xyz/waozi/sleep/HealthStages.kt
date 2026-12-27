@@ -32,12 +32,15 @@ fun clearHealthStages(context: Context, entry: Night) {
     context.stages.edit().remove(entry.stageKey).apply()
 }
 
-private suspend fun readStages(client: HealthConnectClient, entry: Night): List<StageSpan> {
-    val spans = mutableListOf<StageSpan>()
+private suspend fun readStages(client: HealthConnectClient, entry: Night): Map<String, List<StageSpan>> {
+    val sources = StageSources(entry)
     visitHealthSessions(client, Instant.ofEpochMilli(entry.start), Instant.ofEpochMilli(entry.end)) { record ->
-        record.stages.mapTo(spans) { StageSpan(it.startTime.toEpochMilli(), it.endTime.toEpochMilli(), it.stage) }
+        val source = record.metadata.dataOrigin.packageName
+        for (stage in record.stages) {
+            sources.add(source, StageSpan(stage.startTime.toEpochMilli(), stage.endTime.toEpochMilli(), stage.stage))
+        }
     }
-    return stageTimeline(entry, spans)
+    return sources.charts()
 }
 
 @Composable
@@ -53,12 +56,14 @@ fun HealthStages(entry: Night) {
                 scope.launch { context.app.store.clearImportedStages(entry.start, entry.end) }
             }) { Text("Remove imported stages") }
         }
-        var spans by remember { mutableStateOf(emptyList<StageSpan>()) }
+        var charts by remember { mutableStateOf<Map<String, List<StageSpan>>>(emptyMap()) }
         var confirm by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
         LaunchedEffect(Unit) {
-            spans = withContext(Dispatchers.IO) { decodeStages(context.stages.getString(entry.stageKey, null).orEmpty()) }
+            charts = withContext(Dispatchers.IO) {
+                decodeHealthStages(context.stages.getString(entry.stageKey, null).orEmpty())
+            }
         }
         val permission = HealthPermission.getReadPermission(SleepSessionRecord::class)
         val denied = "Allow Sleep to read sleep in Health Connect, then try again."
@@ -76,8 +81,8 @@ fun HealthStages(entry: Night) {
                     if (data.isEmpty()) {
                         message = "No unambiguous stages received. Check the date and your wearable’s Health Connect sharing."
                     } else {
-                        context.stages.edit().putString(entry.stageKey, encodeStages(data)).apply()
-                        spans = data
+                        context.stages.edit().putString(entry.stageKey, encodeHealthStages(data)).apply()
+                        charts = data
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -93,24 +98,27 @@ fun HealthStages(entry: Night) {
         val request = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
             if (permission in it) load() else message = denied
         }
-        if (spans.isNotEmpty()) {
-            StageChart(entry, spans, "Saved Health Connect stages")
+        if (charts.isNotEmpty()) {
+            for ((source, spans) in charts) key(source) {
+                val title = if (source.isEmpty()) "Saved Health Connect stages" else "Health Connect stages · $source"
+                StageChart(entry, spans, title)
+            }
             TextButton(enabled = !busy, onClick = {
                 clearHealthStages(context, entry)
-                spans = emptyList()
+                charts = emptyMap()
                 message = ""
             }) { Text("Remove saved stages") }
         }
         if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) {
             TextButton(enabled = !busy, onClick = { confirm = true }) {
-                Text(if (spans.isEmpty()) "Get sleep stages" else "Refresh sleep stages")
+                Text(if (charts.isEmpty()) "Get sleep stages" else "Refresh sleep stages")
             }
         }
         if (message.isNotEmpty()) Text(message)
         if (confirm) AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Save stages from Health Connect?") },
-            text = { Text("Read sleep stages for this diary entry and store them on this device until removed. This replaces previously saved stages when data is available. Nothing is written to Health Connect.") },
+            text = { Text("Read sleep stages for this diary entry and store them on this device until removed. Each app has its own chart. New data replaces all saved Health Connect charts for this entry. Nothing is written to Health Connect.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
                 load { request.launch(setOf(permission)) }
