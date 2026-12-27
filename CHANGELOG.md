@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Practice the offline Smile challenge or use it to dismiss an alarm with the front camera.
+- Check a heart monitor before bed, see its battery level when available and inspect every saved reading.
+- Compare nightly heart rate and RMSSD over 30, 90 or 365 days.
 - Keep diary notes and their save button above the keyboard while editing.
 
 - Import heart rate and sleep stages from Sleep as Android CSV or ZIP. Inspect readings and intervals separately from Health Connect.

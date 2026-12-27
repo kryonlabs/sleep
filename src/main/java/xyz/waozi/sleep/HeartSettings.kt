@@ -7,7 +7,7 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.ParcelUuid
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
@@ -31,16 +32,20 @@ internal fun MonitorReading(start: Long? = null) {
     val context = LocalContext.current
     val status by Heart.status.collectAsState()
     val current = status ?: return
+    val battery by Heart.batteryAtConnect.collectAsState()
     var time by remember(current) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(current) {
         current.savedAt?.let {
-            delay(it + 30000L - android.os.SystemClock.elapsedRealtime())
+            delay(it + HEART_STALE_MS - android.os.SystemClock.elapsedRealtime())
             time = android.os.SystemClock.elapsedRealtime()
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Icons.Rounded.Favorite, "Heart monitor")
-        Text(current.label(time), Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(current.label(time))
+            battery?.let { Text("Monitor battery at connection · $it%", style = MaterialTheme.typography.labelMedium) }
+        }
         if (start != null && !current.fresh(time)) {
             TextButton({ Heart.reconnect(context, start) }) { Text("Reconnect") }
         }
@@ -58,6 +63,20 @@ fun HeartSettings(tracking: Boolean) {
     var name by remember { mutableStateOf(prefs.getString("name", "Heart monitor").orEmpty()) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var scanning by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    val owner = remember { Any() }
+    LifecycleResumeEffect(owner) {
+        onPauseOrDispose {
+            Heart.endCheck(owner)
+            checking = false
+        }
+    }
+    LaunchedEffect(checking, tracking) {
+        if (!checking) return@LaunchedEffect
+        if (!tracking) delay(60000L)
+        Heart.endCheck(owner)
+        checking = false
+    }
     var message by remember { mutableStateOf<String?>(null) }
     val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == android.app.Activity.RESULT_OK && !tracking) scanning = true
@@ -108,7 +127,8 @@ fun HeartSettings(tracking: Boolean) {
                 delay(15000)
                 if (devices.isEmpty()) message = "No monitor found. Wear the sensor and enable heart rate broadcasting."
             } finally { runCatching { scanner.stopScan(callback) } }
-        } catch (_: RuntimeException) { message = "Check Bluetooth and app permissions." }
+        } catch (e: CancellationException) { throw e }
+        catch (_: RuntimeException) { message = "Check Bluetooth and app permissions." }
         finally { scanning = false }
     }
     Card(Modifier.fillMaxWidth()) {
@@ -122,12 +142,17 @@ fun HeartSettings(tracking: Boolean) {
                 if (address != null) Switch(enabled, {
                     enabled = it
                     prefs.edit().putBoolean("enabled", it).apply()
-                }, enabled = !tracking)
+                }, enabled = !tracking && !checking)
             }
             Text("Readings stay on this device. Recording runs only during sleep tracking.", style = MaterialTheme.typography.bodyMedium)
             if (tracking) {
                 MonitorReading()
                 Text("Finish tracking to change your monitor.")
+            }
+            else if (checking) {
+                MonitorReading()
+                Text("This check stops after one minute. No readings are saved.", style = MaterialTheme.typography.bodySmall)
+                TextButton({ Heart.endCheck(owner); checking = false }) { Text("Stop check") }
             }
             else if (adapter == null) Text("Bluetooth isn’t available on this device.")
             else {
@@ -150,6 +175,11 @@ fun HeartSettings(tracking: Boolean) {
                         }) { Text("Select") } })
                 }
                 address?.let { id ->
+                    OutlinedButton(enabled = !scanning, onClick = {
+                        message = null
+                        checking = Heart.checkMonitor(context, owner)
+                        if (!checking) message = "Finish tracking or another monitor check first."
+                    }) { Text("Check monitor") }
                     TextButton({
                         message = runCatching {
                             val device = adapter.getRemoteDevice(id)
@@ -204,33 +234,32 @@ internal fun HeartChart(night: Night, data: HeartNight, title: String) {
             data.rmssdMs?.let {
                 Text("Nightly RMSSD · %.1f ms".format(it), style = MaterialTheme.typography.bodyMedium)
             }
-            Canvas(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)
+            Spacer(Modifier.fillMaxWidth().height(100.dp).padding(4.dp)
                 .pointerInput(points, duration) {
                     detectTapGestures { tap ->
                         selected = nearestReading(points, (tap.x / size.width * duration).toLong())
                     }
-                }) {
-                for (i in 0..2) {
-                    val y = size.height * i / 2f
-                    drawLine(ink.copy(alpha = .16f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                }
-                var previous: Offset? = null
-                var last = 0L
-                points.forEach { point ->
-                    val xy = Offset(size.width * point.offset / duration, size.height * (high + 3 - point.bpm) / (high - low + 6))
-                    val start = previous
-                    if (start != null && point.offset - last <= 30000) drawLine(ink, start, xy, 1.6.dp.toPx(), StrokeCap.Round)
-                    else drawCircle(ink, 2.dp.toPx(), xy)
-                    previous = xy
-                    last = point.offset
-                }
-                points.getOrNull(selected)?.let { point ->
-                    val x = size.width * point.offset / duration
-                    val y = size.height * (high + 3 - point.bpm) / (high - low + 6)
-                    drawLine(ink.copy(alpha = .5f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                    drawCircle(ink, 4.dp.toPx(), Offset(x, y))
-                }
-            }
+                }.drawWithCache {
+                    val indices = chartIndices(data, duration, size.width.toInt())
+                    fun position(point: HeartPoint) = Offset(size.width * point.offset / duration,
+                        size.height * (high + 3 - point.bpm) / (high - low + 6))
+                    val positions = indices.map { position(points[it]) }
+                    onDrawBehind {
+                        for (i in 0..2) {
+                            val y = size.height * i / 2f
+                            drawLine(ink.copy(alpha = .16f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                        }
+                        indices.forEachIndexed { i, index ->
+                            if (data.startsSegment(index)) drawCircle(ink, 2.dp.toPx(), positions[i])
+                            else drawLine(ink, positions[i - 1], positions[i], 1.6.dp.toPx(), StrokeCap.Round)
+                        }
+                        points.getOrNull(selected)?.let { point ->
+                            val xy = position(point)
+                            drawLine(ink.copy(alpha = .5f), Offset(xy.x, 0f), Offset(xy.x, size.height), 1.dp.toPx())
+                            drawCircle(ink, 4.dp.toPx(), xy)
+                        }
+                    }
+                })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(clock(night.start).toString().take(5), style = MaterialTheme.typography.labelSmall)
                 Text(clock(night.start + duration).toString().take(5), style = MaterialTheme.typography.labelSmall)

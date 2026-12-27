@@ -44,7 +44,7 @@ class HeartTest {
         val night = heartNight(sequenceOf("0,60,start,2,1024,960", "1000,60,rr,1,1088",
             "9000,70,rr,4,800,800,800,800"), 10000)
         assertEquals(62.5, night.rmssdMs!!, 0.0001)
-        assertEquals(listOf(HeartPoint(0, 60)), night.points)
+        assertEquals(listOf(HeartPoint(0, 60), HeartPoint(1000, 60), HeartPoint(9000, 70)), night.points)
     }
 
     @Test fun shortRunsLegacyAndInterruptedRecords() {
@@ -61,5 +61,84 @@ class HeartTest {
         val rows = sequenceOf(reading.row(1000, true), reading.row(2000, true))
         assertEquals(98.8211769, heartNight(rows, 2000).rmssdMs!!, 0.0001)
         assertEquals("1000,60", HeartMeasurement(60, emptyList()).row(1000, true))
+    }
+
+    @Test fun batteryIsOneUnsignedPercentage() {
+        for (level in 0..100) assertEquals(level, monitorBattery(byteArrayOf(level.toByte())))
+        for (level in 101..255) assertNull(monitorBattery(byteArrayOf(level.toByte())))
+        assertNull(monitorBattery(byteArrayOf()))
+        assertNull(monitorBattery(byteArrayOf(75, 0)))
+    }
+
+    @Test fun reconnectsCorruptRowsAndStaleReadingsBreakTheLine() {
+        val resumed = HeartMeasurement(65, emptyList()).row(500, true, restart = true)
+        val night = heartNight(sequenceOf("0,60", resumed, "1000,60,start,1,950", "2000,61,rr,1,940",
+            "3000,62,rr,2,900", "4000,63,rr,1,920", "33999,65", "63999,70"), 64000)
+        assertEquals(listOf(60, 65, 60, 61, 63, 65, 70), night.points.map { it.bpm })
+        assertEquals(listOf(0, 1, 2, 4, 6), night.points.indices.filter(night::startsSegment))
+        assertEquals(night.points.indices.toList(), chartIndices(night, 64000, 1))
+    }
+
+    @Test fun denseChartKeepsExtremaInOrderAndAllSamplesRemainSelectable() {
+        val values = listOf(65, 80, 69, 52, 60, 71, 46, 64, 92, 69)
+        val night = heartNight(values.mapIndexed { i, bpm -> "$i,$bpm,rr,1,900" }.asSequence(), 10)
+        assertEquals(listOf(0, 1, 3, 4, 5, 6, 8, 9), chartIndices(night, 10, 2))
+        assertEquals(values, values.indices.map { night.points[nearestReading(night.points, it.toLong())].bpm })
+        val overnight = HeartNight(List(36000) { HeartPoint(it * 1000L, 60 + it % 50) }, null)
+        val indices = chartIndices(overnight, 36000000L, 360)
+        assertTrue(indices.size <= 4 * 360)
+        assertEquals(0, indices.first())
+        assertEquals(35999, indices.last())
+        assertEquals(indices.distinct().sorted(), indices)
+    }
+
+    @Test fun patternsUseTheSameValidatedRowsAndIntervalsAsTheChart() {
+        val rows = listOf("0,60,start,2,1024,960", "1000,81,rr,1,1088", "bad", "1500,50,rr,2,990",
+            "2000,65,resume", "2000,73", "2001,98")
+        val chart = heartNight(rows.asSequence(), 2000)
+        val summary = requireNotNull(heartSummary(rows.asSequence(), 2000))
+        assertEquals(chart.points.map { it.bpm }.average(), summary.average, 0.0001)
+        assertEquals(chart.rmssdMs, summary.rmssdMs)
+        assertEquals(98.82117688, summary.rmssdMs!!, 0.0001) // RMS of 62.5 and 125 ms
+        assertNull(heartSummary(sequenceOf("bad", "0,0"), 2000))
+        assertNull(heartSummary(sequenceOf("1000,60"), 2000)!!.rmssdMs)
+    }
+
+    @Test fun contactRecoveryMatchesTheZiranBluetoothStream() {
+        val stream = HeartStream()
+        val rows = mutableListOf<String>()
+        val rr = HeartMeasurement(61, listOf(992))
+        val plain = HeartMeasurement(66, emptyList())
+        fun save(time: Long, reading: HeartMeasurement) = stream.record(time, reading) { rows.add(it) }
+        assertFalse(save(-1, rr))
+        assertTrue(save(0, rr))
+        assertTrue(save(900, HeartMeasurement(62, listOf(960, 1024))))
+        stream.interrupt()
+        assertTrue(save(1900, rr))
+        assertFalse(save(1900, rr))
+        assertTrue(save(2900, rr))
+        assertFalse(save(12899, plain))
+        assertTrue(save(12900, rr))
+        assertTrue(save(22900, HeartMeasurement(64, emptyList())))
+        assertTrue(save(23000, rr))
+        stream.interrupt()
+        assertTrue(save(23200, plain))
+        assertFalse(save(23300, plain))
+        assertTrue(save(23400, rr))
+        assertEquals(listOf("0,61,start,1,992", "900,62,rr,2,960,1024", "1900,61,start,1,992",
+            "2900,61,start,1,992", "12900,61,start,1,992", "22900,64", "23000,61,start,1,992",
+            "23200,66,resume", "23400,61,start,1,992"), rows)
+    }
+
+    @Test fun failedWriteKeepsThePreviousTimestampAndBreaksContinuity() {
+        val stream = HeartStream()
+        val reading = HeartMeasurement(70, listOf(900))
+        assertTrue(stream.record(0, reading) {})
+        try {
+            stream.record(10, reading) { throw java.io.IOException() }
+            fail("Expected write failure")
+        } catch (_: java.io.IOException) { }
+        assertTrue(stream.record(10, reading) { assertEquals("10,70,start,1,900", it) })
+        assertTrue(stream.record(20, reading) { assertEquals("20,70,rr,1,900", it) })
     }
 }

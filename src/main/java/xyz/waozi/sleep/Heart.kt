@@ -15,13 +15,16 @@ import java.util.UUID
 private fun heartUuid(short: String) = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
 internal val heartService = heartUuid("180d")
 private val measurement = heartUuid("2a37")
+private val batteryService = heartUuid("180f")
+private val batteryLevel = heartUuid("2a19")
+internal fun monitorBattery(bytes: ByteArray) = bytes.singleOrNull()?.toInt()?.takeIf { it in 0..100 }
 private val notifications = heartUuid("2902")
 internal val heartPermissions get() = if (Build.VERSION.SDK_INT >= 31) arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
     else arrayOf(ACCESS_FINE_LOCATION)
 
 internal data class HeartMeasurement(val bpm: Int, val rr: List<Int>) {
-    fun row(elapsed: Long, gap: Boolean): String {
-        if (rr.isEmpty()) return "$elapsed,$bpm"
+    fun row(elapsed: Long, gap: Boolean, restart: Boolean = false): String {
+        if (rr.isEmpty()) return if (restart) "$elapsed,$bpm,resume" else "$elapsed,$bpm"
         val tag = if (gap) "start" else "rr"
         return "$elapsed,$bpm,$tag,${rr.size},${rr.joinToString(",")}"
     }
@@ -47,7 +50,11 @@ internal fun heartMeasurement(bytes: ByteArray): HeartMeasurement? {
 
 internal fun heartRate(bytes: ByteArray) = heartMeasurement(bytes)?.bpm
 internal data class HeartPoint(val offset: Long, val bpm: Int)
-internal data class HeartNight(val points: List<HeartPoint>, val rmssdMs: Double?)
+internal const val HEART_STALE_MS = 30000L
+internal data class HeartNight(val points: List<HeartPoint>, val rmssdMs: Double?, val restarts: Set<Int> = emptySet()) {
+    fun startsSegment(index: Int) = index == 0 || index in restarts ||
+        points[index].offset - points[index - 1].offset >= HEART_STALE_MS
+}
 
 // Pool successive differences only from runs of at least three consecutive intervals.
 private class RrSummary {
@@ -80,45 +87,100 @@ private class RrSummary {
     fun result() = if (pairs == 0) null else kotlin.math.sqrt(squares / pairs)
 }
 
-internal fun heartNight(lines: Sequence<String>, duration: Long): HeartNight {
+private inline fun visitHeartRows(lines: Sequence<String>, duration: Long,
+    accept: (Long, Int, Boolean) -> Unit): Double? {
     val summary = RrSummary()
     var last = -1L
-    val points = mutableListOf<HeartPoint>()
+    var interrupted = false
     for (line in lines) {
         val fields = line.split(',')
         val offset = fields[0].toLongOrNull()
         val bpm = fields.getOrNull(1)?.toIntOrNull()
         if (offset == null || offset <= last || offset > duration || bpm == null || bpm !in 1..300) {
             summary.gap()
+            interrupted = true
             continue
         }
         // Two-column rows are legacy BPM readings. Count protects against partial writes.
         val count = fields.getOrNull(3)?.toIntOrNull()
-        if (fields.size == 2) summary.gap() else {
+        val resume = fields.size == 3 && fields[2] == "resume"
+        if (fields.size == 2 || resume) summary.gap() else {
             if (count == null || count <= 0 || count != fields.size - 4 || fields[2] !in listOf("start", "rr")) {
                 summary.gap()
+                interrupted = true
                 continue
             }
             if (fields[2] == "start" || offset - last > 3000) summary.gap()
             for (i in 4 until fields.size) summary.add(fields[i].toIntOrNull() ?: 0)
         }
+        accept(offset, bpm, interrupted || resume || fields.getOrNull(2) == "start")
+        interrupted = false
         last = offset
-        if (fields.size == 2 || points.isEmpty() || offset - points.last().offset >= 10000) {
-            points.add(HeartPoint(offset, bpm))
-        }
     }
-    return HeartNight(points, summary.result())
+    return summary.result()
+}
+
+internal fun heartNight(lines: Sequence<String>, duration: Long): HeartNight {
+    val points = mutableListOf<HeartPoint>()
+    val restarts = mutableSetOf<Int>()
+    val rmssd = visitHeartRows(lines, duration) { offset, bpm, restart ->
+        if (points.isNotEmpty() && restart) restarts.add(points.size)
+        points.add(HeartPoint(offset, bpm))
+    }
+    return HeartNight(points, rmssd, restarts)
+}
+
+internal data class HeartSummary(val average: Double, val rmssdMs: Double?)
+
+// The patterns view can span a year. Retain only two values per night.
+internal fun heartSummary(lines: Sequence<String>, duration: Long): HeartSummary? {
+    var total = 0L
+    var count = 0L
+    val rmssd = visitHeartRows(lines, duration) { _, bpm, _ ->
+        total += bpm
+        count++
+    }
+    return if (count == 0L) null else HeartSummary(total.toDouble() / count, rmssd)
 }
 
 internal fun heartPoints(lines: Sequence<String>, duration: Long) = heartNight(lines, duration).points
 
 internal data class MonitorStatus(val message: String, val savedAt: Long? = null) {
-    fun fresh(at: Long) = savedAt != null && at - savedAt in 0L until 30000L
+    fun fresh(at: Long) = savedAt != null && at - savedAt in 0L until HEART_STALE_MS
     fun label(at: Long) = if (savedAt != null && !fresh(at)) "No recent heart rate. Check sensor contact." else message
+}
+
+// One stream per night, retained across GATT reconnects. A failed append must not
+// advance the saved timestamp or join intervals across the missing sample.
+internal class HeartStream {
+    private var last = -1L
+    private var restart = true
+    private var gap = true
+
+    fun interrupt() {
+        restart = true
+        gap = true
+    }
+
+    fun record(elapsed: Long, reading: HeartMeasurement, append: (String) -> Unit): Boolean {
+        if (elapsed <= last) { gap = true; return false }
+        if (reading.rr.isEmpty()) {
+            gap = true
+            if (!restart && elapsed - last < 10000) return false
+        }
+        val row = reading.row(elapsed, gap, restart && last >= 0)
+        interrupt()
+        append(row)
+        last = elapsed
+        restart = false
+        gap = reading.rr.isEmpty()
+        return true
+    }
 }
 
 @SuppressLint("MissingPermission")
 internal object Heart {
+    val batteryAtConnect = MutableStateFlow<Int?>(null)
     val status = MutableStateFlow<MonitorStatus?>(null)
     private fun report(message: String) { status.value = MonitorStatus(message) }
     fun prefs(c: Context) = c.getSharedPreferences("heart", Context.MODE_PRIVATE)
@@ -126,7 +188,8 @@ internal object Heart {
     private fun file(c: Context, start: Long) = File(directory(c), "$start.csv")
     private var connection: BluetoothGatt? = null
     private var active: Long? = null
-    private var last = -10000L
+    private var preview: Any? = null
+    private var stream = HeartStream()
 
     private fun allowed(c: Context) = Build.VERSION.SDK_INT < 31 || c.checkSelfPermission(BLUETOOTH_CONNECT) == PERMISSION_GRANTED
     fun serviceType(c: Context) = if (Build.VERSION.SDK_INT >= 29 && allowed(c) && prefs(c).getBoolean("enabled", false))
@@ -137,12 +200,28 @@ internal object Heart {
         val prefs = prefs(c)
         if (!prefs.getBoolean("enabled", false)) return
         active = start
-        last = -10000L
+        stream = HeartStream()
         reconnect(c, start)
     }
 
     @Synchronized fun reconnect(c: Context, start: Long) {
         if (active != start) return
+        connect(c)
+    }
+
+    @Synchronized fun checkMonitor(c: Context, owner: Any): Boolean {
+        if (active != null || preview != null || !prefs(c).contains("address")) return false
+        preview = owner
+        connect(c)
+        return true
+    }
+
+    @Synchronized fun endCheck(owner: Any) {
+        // A tracking service can take over while the settings screen is leaving composition.
+        if (preview === owner) stop()
+    }
+
+    private fun connect(c: Context) {
         disconnect()
         val address = prefs(c).getString("address", null) ?: return
         if (!allowed(c)) { report("Allow Nearby devices to record heart rate."); return }
@@ -150,12 +229,13 @@ internal object Heart {
         connection = runCatching {
             val adapter = c.getSystemService(BluetoothManager::class.java)?.adapter
             if (adapter?.isEnabled == true) adapter.getRemoteDevice(address)
-                .connectGatt(c.applicationContext, true, Listener(c.applicationContext), BluetoothDevice.TRANSPORT_LE) else null
+                .connectGatt(c.applicationContext, preview == null, Listener(c.applicationContext), BluetoothDevice.TRANSPORT_LE) else null
         }.getOrNull()
         if (connection == null) report("Check Bluetooth and reconnect your monitor.")
     }
 
     @Synchronized fun stop() {
+        preview = null
         active = null
         status.value = null
         disconnect()
@@ -164,6 +244,7 @@ internal object Heart {
     private fun disconnect() {
         val gatt = connection
         connection = null
+        batteryAtConnect.value = null
         runCatching { gatt?.disconnect() }
         runCatching { gatt?.close() }
     }
@@ -183,20 +264,30 @@ internal object Heart {
         return if (file.exists()) file.useLines { heartNight(it, end - night.start) } else HeartNight(emptyList(), null)
     }
 
+    fun summary(c: Context, night: Night): HeartSummary? {
+        val file = file(c, night.start)
+        return if (file.exists()) file.useLines { heartSummary(it, night.end - night.start) } else null
+    }
+
     private class Listener(val context: Context) : BluetoothGattCallback() {
-        private var gap = true
+        private var pendingBattery: BluetoothGattCharacteristic? = null
+        private var connected = false
         private fun current(gatt: BluetoothGatt, block: () -> Unit) = synchronized(Heart) {
             if (gatt === connection) try { block() } catch (_: SecurityException) {
                 report("Allow Nearby devices to reconnect.")
             }
         }
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) = current(gatt) {
-            gap = true
-            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+            stream.interrupt()
+            pendingBattery = null
+            batteryAtConnect.value = null
+            connected = newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS
+            if (connected) {
                 if (!gatt.discoverServices()) report("Couldn’t read monitor services.")
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) report("Monitor disconnected")
         }
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = current(gatt) {
+            if (!connected) return@current
             val characteristic = gatt.getService(heartService)?.getCharacteristic(measurement)
             val descriptor = characteristic?.getDescriptor(notifications)
             val subscribed = status == BluetoothGatt.GATT_SUCCESS && characteristic != null && descriptor != null &&
@@ -209,35 +300,79 @@ internal object Heart {
             if (!subscribed) report("Monitor couldn’t share heart rate.")
         }
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = current(gatt) {
-            if (status != BluetoothGatt.GATT_SUCCESS) report("Check monitor pairing.")
-            else if (Heart.status.value?.savedAt == null) report("Connected · waiting for a reading")
+            if (!connected || descriptor.characteristic.uuid != measurement || descriptor.uuid != notifications) return@current
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                report("Check monitor pairing.")
+                return@current
+            }
+            if (Heart.status.value?.savedAt == null) report("Connected · waiting for a reading")
+            // Android allows one outstanding GATT request. Subscribe before reading optional battery data.
+            val level = gatt.getService(batteryService)?.getCharacteristic(batteryLevel) ?: return@current
+            if (level.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) {
+                pendingBattery = level
+                if (!gatt.readCharacteristic(level)) pendingBattery = null
+            }
+        }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            receiveBattery(gatt, characteristic, characteristic.value, status)
+        }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            receiveBattery(gatt, characteristic, value, status)
+        }
+        private fun receiveBattery(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int) = current(gatt) {
+            if (!connected || characteristic !== pendingBattery) return@current
+            pendingBattery = null
+            if (status == BluetoothGatt.GATT_SUCCESS && value != null) batteryAtConnect.value = monitorBattery(value)
         }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             characteristic.value?.let { onCharacteristicChanged(gatt, characteristic, it) }
         }
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = current(gatt) {
-            if (characteristic.uuid != measurement) return@current
-            val start = active ?: return@current
+            if (!connected || characteristic.uuid != measurement) return@current
             val reading = heartMeasurement(value) ?: run {
-                gap = true
+                stream.interrupt()
                 if (value.isNotEmpty() && value[0].toInt() and 6 == 4) report("Check heart monitor contact.")
                 return@current
             }
             val bpm = reading.bpm
-            val elapsed = now() - start
-            val rr = reading.rr
-            if (rr.isEmpty()) gap = true
-            if (elapsed <= last) { gap = true; return@current }
-            if (rr.isEmpty() && elapsed - last < 10000) return@current
-            val row = reading.row(elapsed, gap)
-            gap = true
+            if (preview != null) {
+                val intervals = if (reading.rr.any { it in 205..2048 }) " · beat intervals detected" else ""
+                status.value = MonitorStatus("$bpm bpm$intervals", android.os.SystemClock.elapsedRealtime())
+                return@current
+            }
+            val start = active ?: return@current
             try {
-                directory(context).mkdirs()
-                file(context, start).appendText("$row\n")
-                last = elapsed
-                gap = rr.isEmpty()
-                status.value = MonitorStatus("$bpm bpm · recording", android.os.SystemClock.elapsedRealtime())
+                val saved = stream.record(now() - start, reading) { row ->
+                    directory(context).mkdirs()
+                    file(context, start).appendText("$row\n")
+                }
+                if (saved) status.value = MonitorStatus("$bpm bpm · recording", android.os.SystemClock.elapsedRealtime())
             } catch (_: java.io.IOException) { report("Couldn’t save readings. Check available storage.") }
         }
+    }
+}
+
+// Keep each pixel column's endpoints and extrema in time order. Never merge across a break.
+internal fun chartIndices(data: HeartNight, duration: Long, width: Int): List<Int> = buildList {
+    val points = data.points
+    fun column(index: Int) = (points[index].offset.toDouble() / duration * width).toInt()
+    var first = 0
+    while (first < points.size) {
+        val x = column(first)
+        var low = first
+        var high = first
+        var next = first + 1
+        while (next < points.size && !data.startsSegment(next) && column(next) == x) {
+            if (points[next].bpm < points[low].bpm) low = next
+            if (points[next].bpm > points[high].bpm) high = next
+            next++
+        }
+        add(first)
+        val earlier = minOf(low, high)
+        val later = maxOf(low, high)
+        if (earlier > first) add(earlier)
+        if (later > earlier) add(later)
+        if (next - 1 > later) add(next - 1)
+        first = next
     }
 }

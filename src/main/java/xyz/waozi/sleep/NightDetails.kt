@@ -110,6 +110,7 @@ private fun PatternSummary(data: NightMetrics, goal: Int) {
             Text("Strong movement (12–25) · ${strong * 100 / samples}% of $samples samples across ${tracked.size} recordings")
         }
         HorizontalDivider()
+        HeartPatterns(data.nights)
         Text("Regularity", style = MaterialTheme.typography.titleMedium)
         if (data.changes.isEmpty()) Text("Record consecutive wake dates to compare timing.")
         else Text("Average midpoint shift · ${data.changes.average().roundToInt()} min across ${data.changes.size} consecutive pairs")

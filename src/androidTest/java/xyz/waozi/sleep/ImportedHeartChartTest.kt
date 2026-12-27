@@ -1,6 +1,11 @@
 package xyz.waozi.sleep
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import java.io.File
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -23,5 +28,40 @@ class ImportedHeartChartTest {
         ui.onNodeWithText("· 61 bpm", substring = true).assertIsDisplayed()
         ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
         ui.onNodeWithText("· 73 bpm", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun bluetoothSummaryAndInspectionIncludeIntermediateBeats() {
+        val night = Night(60000, 70000)
+        val data = heartNight(sequenceOf("0,60,start,1,900", "1000,99,rr,1,920", "2000,51,rr,1,950"), 10000)
+        ui.runOnUiThread { ui.activity.setContent { HeartChart(night, data, "Bluetooth heart rate") } }
+        ui.onNodeWithText("70 bpm average").assertIsDisplayed()
+        ui.onNodeWithText("51–99 bpm · 3 readings").assertIsDisplayed()
+        ui.onNodeWithText("Inspect readings").performClick()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        ui.onNodeWithText("· 99 bpm", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun patternsKeepSourcesSeparateAndGiveEachNightEqualWeight() {
+        val first = Night(1234000, 1244000, importedHeart = "0,50\n1000,60\n2000,70")
+        val second = Night(87634000, 87644000, importedHeart = "0,80")
+        val directory = File(ui.activity.noBackupFilesDir, "heart")
+        directory.mkdirs()
+        val file = File(directory, "${first.start}.csv")
+        check(file.createNewFile())
+        try {
+            file.writeText("0,90,start,3,1024,960,1024\n")
+            ui.runOnUiThread { ui.activity.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) { HeartPatterns(listOf(first, second)) }
+            } }
+            ui.onNodeWithText("Compare heart rate").performClick()
+            ui.waitUntil(10000) { ui.onAllNodesWithText("RMSSD").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("%.1f bpm · average of 2 nightly values".format(70.0)).assertExists()
+            ui.onNodeWithText("Bluetooth monitor").assertExists()
+            ui.onNodeWithText("RMSSD").performScrollTo().performClick()
+            ui.onNodeWithText("%.1f ms".format(62.5), substring = true).assertExists()
+            ui.onNodeWithText("Hide heart trends").performScrollTo().performClick()
+            ui.onNodeWithText("Bluetooth monitor").assertDoesNotExist()
+        } finally { file.delete() }
     }
 }
