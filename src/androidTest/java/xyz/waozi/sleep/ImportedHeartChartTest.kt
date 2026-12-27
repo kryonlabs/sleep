@@ -42,6 +42,27 @@ class ImportedHeartChartTest {
         ui.onNodeWithText("· 99 bpm", substring = true).assertIsDisplayed()
     }
 
+    @Test fun stepBetweenReadingsInADenseNight() {
+        val night = Night(60000, 60000 + 28800000)
+        val data = HeartNight(List(28800) { HeartPoint(it * 1000L, 60 + it % 10) }, null)
+        ui.runOnUiThread { ui.activity.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) { HeartChart(night, data, "Bluetooth heart rate") }
+        } }
+        ui.onNodeWithText("Inspect readings").performScrollTo().performClick()
+        ui.onNodeWithText("Earlier").assertIsNotEnabled()
+        ui.onNodeWithText("Later").performScrollTo().performClick()
+        ui.onNodeWithText("Reading 2 of 28800").assertExists()
+        ui.onNodeWithText("· 61 bpm", substring = true).assertExists()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(28799f) }
+        ui.onNodeWithText("Later").assertIsNotEnabled()
+        ui.onNodeWithText("Earlier").performScrollTo().performClick()
+        ui.onNodeWithText("Reading 28799 of 28800").assertExists()
+        ui.onNodeWithText("· 68 bpm", substring = true).assertExists()
+        ui.onNodeWithText("Hide readings").performScrollTo().performClick()
+        ui.onNodeWithText("Inspect readings").assertExists()
+    }
+
     @Test fun patternsKeepSourcesSeparateAndGiveEachNightEqualWeight() {
         val first = Night(1234000, 1244000, importedHeart = "0,50\n1000,60\n2000,70")
         val second = Night(87634000, 87644000, importedHeart = "0,80")

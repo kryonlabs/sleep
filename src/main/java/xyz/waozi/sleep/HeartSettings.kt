@@ -213,6 +213,7 @@ fun HeartGraph(night: Night) {
     HeartChart(night, data, "Bluetooth heart rate")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HeartChart(night: Night, data: HeartNight, title: String) {
     val points = data.points
@@ -276,6 +277,16 @@ internal fun HeartChart(night: Night, data: HeartNight, title: String) {
                     valueRange = 0f..points.lastIndex.toFloat(),
                     modifier = Modifier.semantics { contentDescription = "Heart rate at $time, ${point.bpm} beats per minute" }
                 )
+                if (points.size > 1) {
+                    Text("Reading ${selected + 1} of ${points.size}", style = MaterialTheme.typography.labelMedium)
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (points.size > 1) {
+                        TextButton({ selected-- }, enabled = selected > 0) { Text("Earlier") }
+                        TextButton({ selected++ }, enabled = selected < points.lastIndex) { Text("Later") }
+                    }
+                    TextButton({ selected = -1 }) { Text("Hide readings") }
+                }
             }
         }
     }

@@ -4,14 +4,14 @@
 
 - Verify manual diary exports and correctly check daily backups of nights with private imported health data.
 - Practice the offline Smile challenge or use it to dismiss an alarm with the front camera.
-- Check a heart monitor before bed, see its battery level when available and inspect every saved reading.
+- Check a heart monitor before bed, see its battery level when available and step through every saved reading, even on dense charts.
 - Compare nightly heart rate and RMSSD over 30, 90 or 365 days.
 - Keep diary notes and their save button above the keyboard while editing.
 
 - Import heart rate and sleep stages from Sleep as Android CSV or ZIP. Inspect readings and intervals separately from Health Connect.
 
 - Turn on Bluetooth from the scan screen, see heart rate on Tonight, spot stale readings and reconnect a monitor without ending sleep tracking.
-- Select the nearest heart rate reading on the slider and view a night’s Health Connect readings separately for each source app.
+- Select the nearest heart rate reading on the slider and view Health Connect heart rate and sleep stages separately for each source app.
 - Browse by category and practice all 20 wake-up challenges in the alarm editor, including Typed math and Emoji memory.
 - Keep the next sound level intact when monitoring resumes after an interrupted write.
 - Import wearable sessions from Health Connect with read access alone.
