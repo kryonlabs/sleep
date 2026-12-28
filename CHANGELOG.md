@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip missed dream cues after sleep interruptions, respect a shortened cue round and pause cues while an alarm rings.
+
 - Set up lucid dreaming cues: choose the sound, volume and vibration, when they start, how often they repeat and how still you must be.
 
 - Keep recording, sonar and sleep sounds responsive to Stop while waiting for audio.

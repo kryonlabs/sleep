@@ -48,6 +48,48 @@ class CuePlanTest {
         assertEquals(60 * minute + 60 * minute, run(plan.copy(everyMinutes = 60), 95 * minute, 121 * minute).first().first)
     }
 
+    @Test fun overnightPollingSkipsSuspendedAndInterruptedRounds() {
+        val night = CuePlan(enabled = true)
+        val timer = CueTimer(start)
+        val cues = mutableListOf<Pair<Long, Int>>()
+        var at = 0L
+        var moved = 0L
+        while (at < 9 * 60 * minute) {
+            // Sleep through the rest of the first round and the entire second round.
+            if (at == 300 * minute + 1000L) at = 420 * minute
+            if (at == 420 * minute + 5000L) moved = start + at
+            val cue = timer.due(night, start + at, moved)
+            if (cue != null) cues.add(at to cue)
+            at += if (timer.playing) 1000L else 10000L
+        }
+        assertEquals(listOf(300 * minute to 0, 420 * minute to 0, 480 * minute + 5000L to 0,
+            480 * minute + 25000L to 1, 480 * minute + 45000L to 2), cues)
+    }
+
+    @Test fun aShorterOrDisabledRoundCannotPlayLeftoverCues() {
+        val first = start + plan.firstMinutes * minute
+        for (changed in listOf(plan.copy(count = 1), plan.copy(enabled = false))) {
+            val timer = CueTimer(start)
+            assertEquals(0, timer.due(plan, first, 0L))
+            assertNull(timer.due(changed, first + 20000L, 0L))
+            assertFalse(timer.playing)
+            assertNull(timer.due(plan, first + 40000L, 0L))
+        }
+    }
+
+    @Test fun aSingleRoundStopsOnAlarmOrMissedIntervalEvenWithoutMotionChecks() {
+        val once = plan.copy(everyMinutes = 0, stillMinutes = 0)
+        val first = start + once.firstMinutes * minute
+        for (ringing in listOf(true, false)) {
+            val timer = CueTimer(start)
+            assertEquals(0, timer.due(once, first, 0L))
+            val delay = if (ringing) 20000L else 10 * minute
+            assertNull(timer.due(once, first + delay, 0L, ringing))
+            assertFalse(timer.playing)
+            assertNull(timer.due(once, first + delay + 10000L, 0L))
+        }
+    }
+
     @Test fun laterCuesGetLouderUpToTheChosenVolume() {
         val gains = (0..2).map { plan.copy(volume = 60).gain(it) }
         assertTrue(gains[0] < gains[1] && gains[1] < gains[2])

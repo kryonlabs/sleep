@@ -44,11 +44,17 @@ internal class CueTimer(private val start: Long) {
     val playing get() = !over
 
     /** The number of the cue to play now within its round, or null. */
-    fun due(plan: CuePlan, stamp: Long, moved: Long): Int? {
+    fun due(plan: CuePlan, stamp: Long, moved: Long, ringing: Boolean = false): Int? {
         val elapsed = stamp - start - plan.firstMinutes * 60000L
-        if (!plan.enabled || elapsed < 0) return null
+        if (!plan.enabled || ringing || elapsed < 0) {
+            over = true
+            return null
+        }
         val every = plan.everyMinutes * 60000L
         val current = if (every == 0L) 0L else elapsed / every
+        // A suspended phone may skip one or more rounds. Never replay an old
+        // cue, or use its index with a newly shortened volume ramp.
+        if (current != round || played >= plan.count || stamp - next >= plan.gapSeconds * 1000L) over = true
         if (over) {
             if (current <= round || elapsed - current * every > 30 * 60000L) return null
             if (plan.stillMinutes > 0 && stamp - moved < plan.stillMinutes * 60000L) return null

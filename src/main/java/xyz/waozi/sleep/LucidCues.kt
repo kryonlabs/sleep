@@ -55,8 +55,10 @@ object LucidCues {
         job = scope.launch {
             while (isActive) {
                 val plan = load(app)
-                if (Ringer.ringing.value != null) moved = now()
-                val cue = timer.due(plan, now(), moved)
+                val stamp = now()
+                val ringing = Ringer.ringing.value != null
+                if (ringing) moved = stamp
+                val cue = timer.due(plan, stamp, moved, ringing)
                 if (cue != null) {
                     play(app, plan, plan.gain(cue))
                     record(app, night, now())
