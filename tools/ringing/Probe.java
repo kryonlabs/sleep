@@ -9,13 +9,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,9 +38,11 @@ public final class Probe extends Instrumentation {
     private int answer;
     private String stage;
     private boolean overnight;
+    private boolean rehearsal;
 
     @Override public void onCreate(Bundle arguments) {
-        overnight = "true".equals(arguments.getString("overnight"));
+        rehearsal = "true".equals(arguments.getString("rehearsal"));
+        overnight = rehearsal || "true".equals(arguments.getString("overnight"));
         start();
     }
 
@@ -160,28 +171,87 @@ public final class Probe extends Instrumentation {
         await("tracking ended", () -> scalar("SELECT count(*) FROM Night WHERE end=0") == 0);
     }
 
-    // Use actual elapsed time, normal polling and the default plan. The short
+    // Nobody may be connected when a long run ends, so its evidence stays on the
+    // phone. Each line is synced before the test goes on.
+    private void save(String line) {
+        try (FileOutputStream out = app.openFileOutput("probe.log", Context.MODE_APPEND)) {
+            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            out.getFD().sync();
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not save evidence", error);
+        }
+    }
+
+    // Android's own peaks for each minute, computed as Tracker does, to read next
+    // to the movement that Sleep saved. The minutes do not start together.
+    private final class Movement implements SensorEventListener {
+        private final HandlerThread thread = new HandlerThread("movement");
+        private final StringBuilder levels = new StringBuilder();
+        private final long began = SystemClock.elapsedRealtime();
+        private float[] old;
+        private float peak;
+
+        Movement() {
+            thread.start();
+            SensorManager sensors = app.getSystemService(SensorManager.class);
+            sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), 200000,
+                    new Handler(thread.getLooper()));
+        }
+
+        @Override public synchronized void onSensorChanged(SensorEvent event) {
+            while ((SystemClock.elapsedRealtime() - began) / 60000L > levels.length()) {
+                levels.append((char) ('A' + Math.min(25, Math.round(peak * 6))));
+                peak = 0;
+            }
+            float[] now = event.values.clone();
+            if (old != null) {
+                double sum = 0;
+                for (int i = 0; i < 3; i++) sum += Math.pow(now[i] - old[i], 2);
+                peak = Math.max(peak, (float) Math.sqrt(sum));
+            }
+            old = now;
+        }
+
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+        synchronized String stop() {
+            app.getSystemService(SensorManager.class).unregisterListener(this);
+            thread.quit();
+            return levels.toString();
+        }
+    }
+
+    // Use actual elapsed time, normal polling and the default plan, except that
+    // cues don't wait for a still phone: the test phone shares a desk. The short
     // restart test above deliberately uses a separate, pre-existing night.
-    private void overnight(Bundle result) {
+    // A rehearsal runs the same steps with minutes in place of hours.
+    private String overnight() {
+        long hourMs = rehearsal ? 60000L : 3600000L;
+        int first = rehearsal ? 1 : 5;
+        int last = rehearsal ? 2 : 8;
         SharedPreferences prefs = app.getSharedPreferences("lucid", Context.MODE_PRIVATE);
-        prefs.edit().putBoolean("enabled", true).apply();
+        SharedPreferences.Editor plan = prefs.edit().putBoolean("enabled", true).putInt("still", 0);
+        if (rehearsal) plan.putInt("first", first).putInt("every", 1);
+        plan.apply();
         long began = SystemClock.elapsedRealtime();
         app.startForegroundService(component("Tracker"));
+        Movement movement = new Movement();
+        int played = 0;
         try {
             await("new night", () -> scalar("SELECT count(*) FROM Night WHERE end=0") == 1 && notice(1) != null);
             long night = scalar("SELECT start FROM Night WHERE end=0");
+            save("START " + (rehearsal ? "rehearsal" : "overnight") + " pid=" + android.os.Process.myPid() + " night=" + night);
             app.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            int played = 0;
-            for (int hour = 0; hour <= 8; hour++) {
-                long target = began + hour * 3600000L;
+            for (int hour = 0; hour <= last; hour++) {
+                long target = began + hour * hourMs;
                 while (SystemClock.elapsedRealtime() < target) {
                     SystemClock.sleep(Math.min(60000L, Math.max(0L, target - SystemClock.elapsedRealtime())));
                 }
                 stage = "hour " + hour;
                 if (notice(1) == null || scalar("SELECT count(*) FROM Night WHERE end=0") != 1)
                     throw new AssertionError("tracking stopped");
-                if (hour >= 5) {
+                if (hour >= first) {
                     for (int i = 0; i < 3; i++) {
                         int expected = ++played;
                         long deadline = target + 60000L + i * 20000L;
@@ -189,22 +259,40 @@ public final class Probe extends Instrumentation {
                             SystemClock.sleep(100);
                         if (prefs.getLong("logNight", 0) != night || prefs.getInt("logCount", 0) != expected)
                             throw new AssertionError("missing or extra cue " + expected);
-                        long offset = prefs.getLong("logLast", 0) - night - hour * 3600000L - i * 20000L;
+                        long offset = prefs.getLong("logLast", 0) - night - hour * hourMs - i * 20000L;
                         if (offset < 0 || offset > 60000L) throw new AssertionError("cue offset " + offset);
                         await("cue " + expected, this::cuePlaying);
                         await("end " + expected, () -> !cuePlaying());
+                        save("CUE " + expected + " hour=" + hour + " offsetMs=" + offset + " played");
                     }
                 }
                 if (prefs.getInt("logCount", 0) != played) throw new AssertionError("unexpected cue");
-                Bundle progress = new Bundle();
-                progress.putString("tracking", "hour=" + hour + " cues=" + played + " elapsedMs=" + (SystemClock.elapsedRealtime() - began));
-                sendStatus(1, progress);
+                save("HOUR " + hour + " cues=" + played + " elapsedMs=" + (SystemClock.elapsedRealtime() - began) +
+                        " movement=" + scalar("SELECT length(movement) FROM Night WHERE start=" + night));
             }
         } finally {
             app.startForegroundService(component("Tracker").setAction("Finish sleep"));
+            save("ANDROID MOVEMENT " + movement.stop());
         }
-        await("eight hours saved", () -> scalar("SELECT count(*) FROM Night WHERE end-start>=28800000 AND length(movement)>0") == 1);
-        result.putString("overnight", "PASS 8 elapsed hours, 12 cues, movement saved");
+        await("night saved", () -> scalar("SELECT count(*) FROM Night WHERE end-start>=" + last * hourMs) == 1);
+        String saved = DatabaseUtils.stringForQuery(db, "SELECT movement FROM Night", null);
+        save("SLEEP MOVEMENT " + saved);
+        // One letter each minute and one at the end, less a little for the saving in between.
+        long minutes = last * hourMs / 60000L;
+        if (!saved.matches("[A-Z]+") || saved.length() < minutes - minutes / 50 || saved.length() > minutes + 2)
+            throw new AssertionError("movement for " + minutes + " minutes: " + saved.length() + " letters");
+        return (rehearsal ? "rehearsal " : "overnight ") + last + (rehearsal ? " minutes, " : " elapsed hours, ") +
+                played + " cues, movement saved";
+    }
+
+    // Shows whether tracking was still writing when a check failed.
+    private String recentMovement() {
+        try {
+            return " movement=" + DatabaseUtils.stringForQuery(db,
+                    "SELECT substr(movement, -40) FROM Night ORDER BY start DESC LIMIT 1", null);
+        } catch (RuntimeException unreadable) {
+            return "";
+        }
     }
 
     private void openDatabase() {
@@ -250,7 +338,8 @@ public final class Probe extends Instrumentation {
             openDatabase();
             checkLibraries(result);
             if (overnight) {
-                overnight(result);
+                save("LIBRARIES " + result.getString("libraries"));
+                save("RESULT PASS " + overnight());
             } else {
                 compare();
                 result.putString("checks", "PASS answers, snooze limit and budget, wake confirmation and timeout, dream diary");
@@ -258,7 +347,9 @@ public final class Probe extends Instrumentation {
             }
             status = Activity.RESULT_OK;
         } catch (Throwable error) {
-            result.putString("failure", stage + " " + android.util.Log.getStackTraceString(error));
+            String failure = stage + " " + android.util.Log.getStackTraceString(error);
+            result.putString("failure", failure);
+            if (overnight) save("RESULT FAIL " + failure.trim().replaceAll("\\s*\n\\s*", " | ") + recentMovement());
         } finally {
             app.stopService(component("Ringer"));
             if (db != null) db.close();
