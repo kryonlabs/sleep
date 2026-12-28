@@ -6,7 +6,11 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.DatabaseUtils;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -116,6 +120,44 @@ public final class Probe extends Instrumentation {
         result.putString("libraries", "PASS " + android.os.Build.SUPPORTED_ABIS[0] + " " + String.join(", ", names));
     }
 
+    private boolean cuePlaying() {
+        AudioManager audio = app.getSystemService(AudioManager.class);
+        for (AudioPlaybackConfiguration player : audio.getActivePlaybackConfigurations()) {
+            AudioAttributes attrs = player.getAudioAttributes();
+            if (attrs.getUsage() == AudioAttributes.USAGE_MEDIA &&
+                    attrs.getContentType() == AudioAttributes.CONTENT_TYPE_SONIFICATION) return true;
+        }
+        return false;
+    }
+
+    private void checkCues(Bundle result) {
+        // Resume a night at its fourth hourly round without changing the phone clock.
+        long night = System.currentTimeMillis() - 8 * 3600000L;
+        db.execSQL("INSERT INTO Night(start, end, movement, note) VALUES(?, 0, '', '')", new Object[]{night});
+        SharedPreferences prefs = app.getSharedPreferences("lucid", Context.MODE_PRIVATE);
+        String[] sounds = {"Chime", "Bell", "Rising", "Hum"};
+        prefs.edit().putBoolean("enabled", true).putInt("still", 0).putInt("count", 5)
+                .putInt("gap", 10).putString("sound", sounds[0]).apply();
+        await("quiet before cues", () -> !cuePlaying());
+        app.startForegroundService(component("Tracker"));
+        try {
+            for (int i = 0; i < sounds.length; i++) {
+                int count = i + 1;
+                await(sounds[i] + " log", () -> prefs.getLong("logNight", 0) == night && prefs.getInt("logCount", 0) == count);
+                await(sounds[i] + " playback", this::cuePlaying);
+                await(sounds[i] + " ended", () -> !cuePlaying());
+                if (count < sounds.length) prefs.edit().putString("sound", sounds[count]).apply();
+            }
+            prefs.edit().putInt("count", 1).apply();
+            SystemClock.sleep(11000);
+            if (prefs.getInt("logCount", 0) != sounds.length) throw new AssertionError("extra cue after shortening round");
+            result.putString("cues", "PASS resumed at 8 h, Chime, Bell, Rising, Hum, no extra cue");
+        } finally {
+            app.startService(component("Tracker").setAction("Finish sleep"));
+        }
+        await("tracking ended", () -> scalar("SELECT count(*) FROM Night WHERE end=0") == 0);
+    }
+
     private void compare() throws Exception {
         startActivitySync(component("MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         await("database", () -> app.getDatabasePath("sleep.db").exists());
@@ -155,6 +197,7 @@ public final class Probe extends Instrumentation {
             compare();
             result.putString("checks", "PASS answers, snooze limit and budget, wake confirmation and timeout, dream diary");
             checkLibraries(result);
+            checkCues(result);
             status = Activity.RESULT_OK;
         } catch (Throwable error) {
             result.putString("failure", stage + " " + android.util.Log.getStackTraceString(error));

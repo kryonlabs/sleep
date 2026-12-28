@@ -68,11 +68,16 @@ for variant do
     sha256sum "$apk"
     adb install -t "$apk"
     installed=xyz.waozi.sleep.$variant
+    path=$(adb shell pm path "$installed" | sed 's/^package://;s/\r$//')
+    digest=$(adb shell sha256sum "$path" | cut -d' ' -f1)
+    [ "$digest" = "$(sha256sum "$apk" | cut -d' ' -f1)" ] || exit 1
+    echo "Verified $installed $digest"
     adb install -t "$variant-signed.apk"
     driver=$probe
     result=$(timeout 150 adb shell am instrument -w "$probe/.Probe") || failed=1
     printf '%s\n' "$result"
     printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: checks=PASS ' || failed=1
+    printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: cues=PASS ' || failed=1
     if [ "$variant" = ziran ]; then
         printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: libraries=PASS armeabi-v7a ' || failed=1
     fi
