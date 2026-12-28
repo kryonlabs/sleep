@@ -72,3 +72,5 @@ Build the isolated test packages with `./gradlew -PmotoTest assembleMoto assembl
 For on-device scrolling checks, `./gradlew --max-workers=1 assembleSmooth assembleMotoSmooth` builds non-debuggable R8-optimized APKs signed with the development key. `build/outputs/apk/smooth/Sleep-smooth.apk` updates the existing debug installation in place. The isolated Moto variant uses a separate package. Neither variant is for publication.
 
 Run `tools/scroll-moto.sh moto` or `tools/scroll-moto.sh motoSmooth` after building the corresponding variant. It installs on the Moto only, checks the foreground window, resets the app’s frame counters, sends four swipes on Tonight and reports Android’s frame statistics. Compare repeated runs on the same device. The script removes its temporary package on exit.
+
+`tools/build-ziran.sh` compiles the same Kotlin sources with [Ziran](https://git.waozi.xyz/ziran/ziran) into one ZX image and packages it as `build/sleep-ziran.apk`. Set `ZIRAN_ROOT` to the SDK checkout. The package is `xyz.waozi.sleep.ziran`, so it installs beside the Gradle builds and does not share their data.
