@@ -113,7 +113,7 @@ public final class Probe extends Instrumentation {
     }
 
     private void checkLibraries(Bundle result) {
-        if (!app.getPackageName().equals(NS + "ziran")) return;
+        if (app.getPackageName().equals(NS + "moto.debug")) return;
         String[] names = {"ziran", "face_detector_v2_jni", "image_processing_util_jni", "surface_util_jni"};
         for (String name : names) {
             stage = "load " + name;
@@ -243,7 +243,8 @@ public final class Probe extends Instrumentation {
         Bundle result = new Bundle();
         int status = Activity.RESULT_CANCELED;
         try {
-            if (!app.getPackageName().equals(NS + "moto.debug") && !app.getPackageName().equals(NS + "ziran")) {
+            if (overnight ? !app.getPackageName().equals(NS + "overnight") :
+                    !app.getPackageName().equals(NS + "moto.debug") && !app.getPackageName().equals(NS + "ziran")) {
                 throw new AssertionError("Test builds only");
             }
             openDatabase();

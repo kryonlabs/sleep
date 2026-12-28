@@ -1,17 +1,18 @@
 #!/bin/sh
 # Compare the fresh assembleMoto and tools/build-ziran.sh outputs on the Moto.
-# Use --overnight only in a reserved eight-hour Moto window.
+# Use --overnight only in a reserved eight-hour Moto window. Build it with
+# ZIRAN_ANDROID_PACKAGE=xyz.waozi.sleep.overnight ZIRAN_ANDROID_APK="$PWD/build/sleep-overnight.apk" sh tools/build-ziran.sh build
 set -eu
 overnight=false
 if [ "${1:-}" = --overnight ]; then
     overnight=true
-    set -- ziran
+    set -- overnight
 fi
 cd "$(dirname "$0")/../.."
 root=$PWD
 if [ "$#" -eq 0 ]; then set -- moto.debug ziran; fi
 for variant do
-    case $variant in moto.debug|ziran) ;; *) exit 2 ;; esac
+    case $variant in moto.debug|ziran) ;; overnight) "$overnight" || exit 2 ;; *) exit 2 ;; esac
 done
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 tools=$sdk/build-tools/36.0.0
@@ -29,6 +30,13 @@ trap 'cleanup; rm -rf "$work"' EXIT
 cd "$work"
 javac --release 11 -classpath "$jar" -d . "$root/tools/ringing/Probe.java"
 "$tools/d8" --thread-count 1 --min-api 26 --lib "$jar" --output . xyz/waozi/sleep/ringingtest/*.class
+apk_path() {
+    case $1 in
+        moto.debug) echo "$root/build/outputs/apk/moto/Sleep-moto.apk" ;;
+        overnight) echo "$root/build/sleep-overnight.apk" ;;
+        ziran) echo "$root/build/sleep-ziran.apk" ;;
+    esac
+}
 for variant do
     cat > AndroidManifest.xml <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$probe">
@@ -41,8 +49,8 @@ XML
     zip -q -0 "$variant.apk" classes.dex
     "$tools/zipalign" 4 "$variant.apk" "$variant-aligned.apk"
     export ANDROID_DEBUG_STORE_PASSWORD=android
-    apk=$root/build/sleep-ziran.apk
-    if [ "$variant" = moto.debug ]; then apk=$root/build/outputs/apk/moto/Sleep-moto.apk; fi
+    apk=$(apk_path "$variant")
+    [ "$("$tools/aapt2" dump packagename "$apk")" = "xyz.waozi.sleep.$variant" ] || exit 1
     "$tools/apksigner" verify --print-certs "$apk" > "$variant.certs"
     # Gradle can use a separate Android user home for the portable build.
     matched=false
@@ -59,7 +67,9 @@ exec 9>"$HOME/.cache/harmony/moto.lock"
 flock -w 600 9 || { echo "Timed out waiting for the shared Moto lock" >&2; exit 1; }
 [ "$(adb get-serialno)" = "$ANDROID_SERIAL" ]
 packages=$(adb shell pm list packages)
-for pkg in "$probe" xyz.waozi.sleep.moto.debug xyz.waozi.sleep.ziran; do
+for variant in driver "$@"; do
+    pkg=xyz.waozi.sleep.$variant
+    if [ "$variant" = driver ]; then pkg=$probe; fi
     if printf '%s\n' "$packages" | grep -Fxq "package:$pkg"; then
         echo "Refusing to replace $pkg" >&2
         exit 1
@@ -69,8 +79,7 @@ adb shell input keyevent WAKEUP
 adb shell wm dismiss-keyguard
 failed=0
 for variant do
-    apk=$root/build/sleep-ziran.apk
-    if [ "$variant" = moto.debug ]; then apk=$root/build/outputs/apk/moto/Sleep-moto.apk; fi
+    apk=$(apk_path "$variant")
     sha256sum "$apk"
     adb install -t "$apk"
     installed=xyz.waozi.sleep.$variant
@@ -90,7 +99,7 @@ for variant do
         printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: checks=PASS ' || failed=1
         printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: cues=PASS ' || failed=1
     fi
-    if [ "$variant" = ziran ]; then
+    if [ "$variant" != moto.debug ]; then
         printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: libraries=PASS armeabi-v7a ' || failed=1
     fi
     cleanup
