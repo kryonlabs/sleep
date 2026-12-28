@@ -379,6 +379,7 @@ class Tracker : Service(), SensorEventListener {
         Sonar.stop()
         Heart.stop()
         SleepAudio.stop()
+        LucidCues.stop()
         sensors.unregisterListener(this)
         scope.launch {
             ticker?.join()
@@ -407,6 +408,8 @@ class Tracker : Service(), SensorEventListener {
                 session = night
                 Heart.start(applicationContext, night.start)
                 if (audio) SleepAudio.start(applicationContext, night.start)
+                // Cues would disturb the tone that sonar listens to.
+                if (!sonar) LucidCues.start(applicationContext, night.start)
                 running.value = true
                 Automation.emit(this@Tracker, AutomationEvent.SLEEP_TRACKING_STARTED)
                 applicationContext.refreshWidget()
@@ -434,9 +437,10 @@ class Tracker : Service(), SensorEventListener {
     }
 
     private fun movement(delta: Float) {
-        if (finishing || session == null) return
-        peak = max(peak, delta)
         val stamp = now()
+        if (finishing || session == null || LucidCues.shaking(stamp)) return
+        peak = max(peak, delta)
+        if (delta >= 2f) LucidCues.noteMovement(stamp)
         if (delta < 2f || stamp - lastCheck < 15000 || !allowed()) return
         lastCheck = stamp
         scope.launch {
@@ -460,6 +464,7 @@ class Tracker : Service(), SensorEventListener {
         Sonar.stop()
         Heart.stop()
         SleepAudio.stop()
+        LucidCues.stop()
         scope.cancel()
         running.value = false
         sensors.unregisterListener(this)

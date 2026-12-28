@@ -433,6 +433,7 @@ private fun SleepHome(incoming: Intent?, handled: () -> Unit) {
                                 SettingSection.BACKUPS -> CloudBackupSettings()
                                 SettingSection.HEALTH -> HealthSettings(healthStatus)
                                 SettingSection.AUTO -> AutoSleepSettings()
+                                SettingSection.LUCID -> LucidSettings()
                                 SettingSection.HEART -> HeartSettings(activeNight.value != null || sonarBusy)
                                 SettingSection.HUE -> HueSettings()
                                 SettingSection.EVENTS -> AutomationSettings()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Set up lucid dreaming cues: choose the sound, volume and vibration, when they start, how often they repeat and how still you must be.
+
 - Keep recording, sonar and sleep sounds responsive to Stop while waiting for audio.
 
 - Keep your place on each tab, tap the current tab to return to the top and close Sleep log search with Back only while viewing it.

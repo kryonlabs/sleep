@@ -24,7 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun Choices(title: String, current: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
+internal fun Choices(title: String, current: Int, options: List<Int>, label: (Int) -> String, choose: (Int) -> Unit) {
     Text(title, color = dim)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { n -> FilterChip(n == current, { choose(n) }, { Text(label(n)) }) }
