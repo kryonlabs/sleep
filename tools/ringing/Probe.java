@@ -8,10 +8,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.DatabaseUtils;
+import android.database.sqlite.SQLiteDatabase;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
@@ -28,8 +28,10 @@ public final class Probe extends Instrumentation {
     private SQLiteDatabase db;
     private int answer;
     private String stage;
+    private boolean overnight;
 
     @Override public void onCreate(Bundle arguments) {
+        overnight = "true".equals(arguments.getString("overnight"));
         start();
     }
 
@@ -158,11 +160,61 @@ public final class Probe extends Instrumentation {
         await("tracking ended", () -> scalar("SELECT count(*) FROM Night WHERE end=0") == 0);
     }
 
-    private void compare() throws Exception {
+    // Use actual elapsed time, normal polling and the default plan. The short
+    // restart test above deliberately uses a separate, pre-existing night.
+    private void overnight(Bundle result) {
+        SharedPreferences prefs = app.getSharedPreferences("lucid", Context.MODE_PRIVATE);
+        prefs.edit().putBoolean("enabled", true).apply();
+        long began = SystemClock.elapsedRealtime();
+        app.startForegroundService(component("Tracker"));
+        try {
+            await("new night", () -> scalar("SELECT count(*) FROM Night WHERE end=0") == 1 && notice(1) != null);
+            long night = scalar("SELECT start FROM Night WHERE end=0");
+            app.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            int played = 0;
+            for (int hour = 0; hour <= 8; hour++) {
+                long target = began + hour * 3600000L;
+                while (SystemClock.elapsedRealtime() < target) {
+                    SystemClock.sleep(Math.min(60000L, Math.max(0L, target - SystemClock.elapsedRealtime())));
+                }
+                stage = "hour " + hour;
+                if (notice(1) == null || scalar("SELECT count(*) FROM Night WHERE end=0") != 1)
+                    throw new AssertionError("tracking stopped");
+                if (hour >= 5) {
+                    for (int i = 0; i < 3; i++) {
+                        int expected = ++played;
+                        long deadline = target + 60000L + i * 20000L;
+                        while (prefs.getInt("logCount", 0) < expected && SystemClock.elapsedRealtime() < deadline)
+                            SystemClock.sleep(100);
+                        if (prefs.getLong("logNight", 0) != night || prefs.getInt("logCount", 0) != expected)
+                            throw new AssertionError("missing or extra cue " + expected);
+                        long offset = prefs.getLong("logLast", 0) - night - hour * 3600000L - i * 20000L;
+                        if (offset < 0 || offset > 60000L) throw new AssertionError("cue offset " + offset);
+                        await("cue " + expected, this::cuePlaying);
+                        await("end " + expected, () -> !cuePlaying());
+                    }
+                }
+                if (prefs.getInt("logCount", 0) != played) throw new AssertionError("unexpected cue");
+                Bundle progress = new Bundle();
+                progress.putString("tracking", "hour=" + hour + " cues=" + played + " elapsedMs=" + (SystemClock.elapsedRealtime() - began));
+                sendStatus(1, progress);
+            }
+        } finally {
+            app.startForegroundService(component("Tracker").setAction("Finish sleep"));
+        }
+        await("eight hours saved", () -> scalar("SELECT count(*) FROM Night WHERE end-start>=28800000 AND length(movement)>0") == 1);
+        result.putString("overnight", "PASS 8 elapsed hours, 12 cues, movement saved");
+    }
+
+    private void openDatabase() {
         startActivitySync(component("MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         await("database", () -> app.getDatabasePath("sleep.db").exists());
         db = SQLiteDatabase.openDatabase(app.getDatabasePath("sleep.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE);
         await("schema", () -> scalar("SELECT count(*) FROM sqlite_master WHERE name='Wake'") == 1);
+    }
+
+    private void compare() throws Exception {
         ring(772, "Math", 2, 0, 0);
         command("Snooze", -1, "");
         command("Dismiss", 0, "");
@@ -194,10 +246,15 @@ public final class Probe extends Instrumentation {
             if (!app.getPackageName().equals(NS + "moto.debug") && !app.getPackageName().equals(NS + "ziran")) {
                 throw new AssertionError("Test builds only");
             }
-            compare();
-            result.putString("checks", "PASS answers, snooze limit and budget, wake confirmation and timeout, dream diary");
+            openDatabase();
             checkLibraries(result);
-            checkCues(result);
+            if (overnight) {
+                overnight(result);
+            } else {
+                compare();
+                result.putString("checks", "PASS answers, snooze limit and budget, wake confirmation and timeout, dream diary");
+                checkCues(result);
+            }
             status = Activity.RESULT_OK;
         } catch (Throwable error) {
             result.putString("failure", stage + " " + android.util.Log.getStackTraceString(error));

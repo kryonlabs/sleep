@@ -1,6 +1,12 @@
 #!/bin/sh
 # Compare the fresh assembleMoto and tools/build-ziran.sh outputs on the Moto.
+# Use --overnight only in a reserved eight-hour Moto window.
 set -eu
+overnight=false
+if [ "${1:-}" = --overnight ]; then
+    overnight=true
+    set -- ziran
+fi
 cd "$(dirname "$0")/../.."
 root=$PWD
 if [ "$#" -eq 0 ]; then set -- moto.debug ziran; fi
@@ -74,10 +80,16 @@ for variant do
     echo "Verified $installed $digest"
     adb install -t "$variant-signed.apk"
     driver=$probe
-    result=$(timeout 150 adb shell am instrument -w "$probe/.Probe") || failed=1
-    printf '%s\n' "$result"
-    printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: checks=PASS ' || failed=1
-    printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: cues=PASS ' || failed=1
+    if "$overnight"; then
+        timeout 29400 adb shell am instrument -w -e overnight true "$probe/.Probe" | tee "$work/result"
+        result=$(cat "$work/result")
+        printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: overnight=PASS ' || failed=1
+    else
+        result=$(timeout 150 adb shell am instrument -w "$probe/.Probe") || failed=1
+        printf '%s\n' "$result"
+        printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: checks=PASS ' || failed=1
+        printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: cues=PASS ' || failed=1
+    fi
     if [ "$variant" = ziran ]; then
         printf '%s\n' "$result" | grep -q '^INSTRUMENTATION_RESULT: libraries=PASS armeabi-v7a ' || failed=1
     fi
