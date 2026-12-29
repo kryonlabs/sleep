@@ -13,6 +13,21 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CloudBackupRestoreTest {
+    @Test fun trackedMinutesSurviveUtf8ExportAndRestore() {
+        var movement = ""
+        for (level in 0..25) movement += 'A' + level
+        val night = Night(1700000000123L, 1700001560123L, movement, "L’été\n🌙", 5, "#quiet")
+        val output = ByteArrayOutputStream()
+        writeDiary(output, listOf(night, Night(1700002000000L)))
+        val expected = "Sleep diary 1\n" +
+            """{"entries":1,"start":1700000000123,"end":1700001560123,"movement":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","sonar":false,"note":"L’été\n🌙","rating":5,"tags":"#quiet"}""" + "\n"
+        assertEquals(expected, output.toString("UTF-8"))
+        assertEquals(listOf(night), readSleepBackup("renamed.sleep", output.toByteArray().inputStream()))
+        assertThrows(IllegalArgumentException::class.java) {
+            readSleepBackup("renamed.sleep", expected.replace("AB", "A0A1").byteInputStream())
+        }
+    }
+
     @Test fun restoreValidatesRenamedExportsAndLegacySnapshotsBeforeImport() {
         val rows = listOf(Night(100, 200), Night(300, 400))
         val output = ByteArrayOutputStream()
