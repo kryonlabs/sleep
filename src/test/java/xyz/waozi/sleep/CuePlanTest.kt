@@ -66,6 +66,22 @@ class CuePlanTest {
             480 * minute + 25000L to 1, 480 * minute + 45000L to 2), cues)
     }
 
+    @Test fun changingTheGapUsesTheActualLastCueForTimingAndMovement() {
+        val first = start + plan.firstMinutes * minute
+        val shorter = plan.copy(gapSeconds = 10)
+        val moving = CueTimer(start)
+        assertEquals(0, moving.due(plan, first, 0L))
+        assertNull(moving.due(shorter, first + 10000L, first + 5000L))
+        assertFalse(moving.playing)
+
+        val still = CueTimer(start)
+        assertEquals(0, still.due(plan, first, 0L))
+        assertEquals(1, still.due(shorter, first + 10000L, 0L))
+        val longer = plan.copy(gapSeconds = 60)
+        assertNull(still.due(longer, first + 20000L, 0L))
+        assertEquals(2, still.due(longer, first + 70000L, 0L))
+    }
+
     @Test fun aShorterOrDisabledRoundCannotPlayLeftoverCues() {
         val first = start + plan.firstMinutes * minute
         for (changed in listOf(plan.copy(count = 1), plan.copy(enabled = false))) {

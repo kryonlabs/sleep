@@ -39,7 +39,7 @@ internal data class CuePlan(
 internal class CueTimer(private val start: Long) {
     private var round = -1L
     private var played = 0
-    private var next = 0L
+    private var lastCue = 0L
     private var over = true
     val playing get() = !over
 
@@ -54,18 +54,21 @@ internal class CueTimer(private val start: Long) {
         val current = if (every == 0L) 0L else elapsed / every
         // A suspended phone may skip one or more rounds. Never replay an old
         // cue, or use its index with a newly shortened volume ramp.
-        if (current != round || played >= plan.count || stamp - next >= plan.gapSeconds * 1000L) over = true
+        val gap = plan.gapSeconds * 1000L
+        val sinceCue = stamp - lastCue
+        if (current != round || played >= plan.count || sinceCue >= 2 * gap) over = true
         if (over) {
             if (current <= round || elapsed - current * every > 30 * 60000L) return null
             if (plan.stillMinutes > 0 && stamp - moved < plan.stillMinutes * 60000L) return null
             round = current
             played = 0
-            next = stamp
             over = false
-        } else if (plan.stillMinutes > 0 && moved > next - plan.gapSeconds * 1000L) over = true
-        if (over || stamp < next) return null
+        } else {
+            if (plan.stillMinutes > 0 && moved > lastCue) over = true
+            if (over || sinceCue < gap) return null
+        }
         val cue = played++
-        next = stamp + plan.gapSeconds * 1000L
+        lastCue = stamp
         if (played >= plan.count) over = true
         return cue
     }
